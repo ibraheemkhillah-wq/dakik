@@ -1,42 +1,34 @@
-// Data storage (browser localStorage), exchange rates and demo data.
-const KEY = 'dakik.v1';
-const COLLECTIONS = ['accounts', 'customers', 'suppliers', 'investors', 'cars', 'contracts', 'bills', 'moves', 'rules'];
+// Data layer: in-memory database, local cache, cloud sync (Supabase), exchange rates, demo data.
+//
+// Money model: the company currency is the US dollar. Every document keeps its own
+// currency and a `rate` = how many units of that currency equal 1 USD on its date
+// (USD = 1, TRY ≈ 42.5, EUR ≈ 0.86). Dollar value = amount / rate.
+import { CLOUD_DEFAULT } from './config.js';
 
-export const CURS = ['TRY', 'USD', 'EUR'];
+const COLLECTIONS = ['accounts', 'customers', 'suppliers', 'investors', 'cars', 'contracts', 'bills', 'moves', 'rules'];
+export const BASE = 'USD';
+export const CURS = ['USD', 'TRY', 'EUR'];
 export const SYM = { TRY: '₺', USD: '$', EUR: '€' };
 export const BILL_CATS = ['maintenance', 'insurance', 'fuel', 'hgs', 'cleaning', 'tax', 'rent', 'salary', 'admin', 'other'];
-export const CAR_CATS = ['maintenance', 'insurance', 'fuel', 'hgs', 'cleaning', 'tax', 'other'];
 export const EXTRAS = ['hgs', 'cleaning', 'km', 'insurance', 'other'];
 export const ACC_TYPES = ['cash', 'bank', 'card', 'employee'];
 export const MOVE_KINDS = ['receipt', 'supplier', 'investor', 'expense', 'transfer', 'capital', 'other', 'unassigned'];
 
 function blank() {
-  const d = { settings: { company: 'Call & Rent', startDate: '2026-06-30', lang: 'ar', display: 'TRY' }, rates: {} };
+  const d = { settings: { company: 'Call & Rent', startDate: '2026-06-30', display: 'USD' }, rates: {} };
   for (const c of COLLECTIONS) d[c] = [];
   return d;
 }
-
-export let db = load();
-
-function load() {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return blank();
-    const d = Object.assign(blank(), JSON.parse(raw));
-    for (const c of COLLECTIONS) if (!Array.isArray(d[c])) d[c] = [];
-    return d;
-  } catch (e) { console.error(e); return blank(); }
+function normalize(d) {
+  const out = Object.assign(blank(), d);
+  out.settings = Object.assign(blank().settings, d && d.settings);
+  for (const c of COLLECTIONS) if (!Array.isArray(out[c])) out[c] = [];
+  return out;
 }
 
-export function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
-export function replaceAll(data) {
-  const d = Object.assign(blank(), data);
-  for (const c of COLLECTIONS) if (!Array.isArray(d[c])) d[c] = [];
-  db = d; save();
-}
-export function reset() { db = blank(); save(); }
-
-export function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+export let db = blank();
+export const today = () => new Date().toISOString().slice(0, 10);
+export function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 export function byId(coll, id) { return id ? db[coll].find(x => x.id === id) : undefined; }
 export function upsert(coll, rec) {
   if (!rec.id) { rec.id = uid(); db[coll].push(rec); }
@@ -45,18 +37,202 @@ export function upsert(coll, rec) {
 }
 export function remove(coll, id) { db[coll] = db[coll].filter(x => x.id !== id); save(); }
 
-export const today = () => new Date().toISOString().slice(0, 10);
+// UI preferences that belong to this device, not to the shared company data.
+export const prefs = Object.assign({ lang: 'ar', display: 'USD' }, JSON.parse(localStorage.getItem('dakik.prefs') || '{}'));
+export function savePrefs() { localStorage.setItem('dakik.prefs', JSON.stringify(prefs)); }
 
-// ---------- Exchange rates: db.rates[date] = { USD: TRY per USD, EUR: TRY per EUR } ----------
+// ---------------------------------------------------------------- cloud & sync
+export const sync = { mode: 'local', state: 'local', pending: 0, user: null, error: '' };
+let client = null;
+let snap = new Map();                // "coll|id" -> JSON of the last version sent/received
+let pending = new Map();             // "coll|id" -> row waiting to be sent
+let listeners = new Set();
+export function onSync(f) { listeners.add(f); }
+const notify = (dataChanged) => listeners.forEach(f => f(dataChanged));
+
+export function cloudConfig() {
+  const saved = JSON.parse(localStorage.getItem('dakik.cloud') || 'null');
+  const c = saved && saved.url ? saved : CLOUD_DEFAULT;
+  return c && c.url && c.key ? c : null;
+}
+export function setCloudConfig(c) { if (c) localStorage.setItem('dakik.cloud', JSON.stringify(c)); else localStorage.removeItem('dakik.cloud'); }
+
+const cacheKey = () => sync.user ? 'dakik.cache.' + sync.user.id : 'dakik.local';
+const pendKey = () => 'dakik.pending.' + (sync.user ? sync.user.id : 'x');
+
+// Flatten the database into rows: one row per record, one for settings, one per rate day.
+function* rowsOf(d) {
+  for (const c of COLLECTIONS) for (const r of d[c]) yield [c, r.id, r];
+  yield ['settings', 'settings', d.settings];
+  for (const [date, r] of Object.entries(d.rates)) yield ['rates', 'rate:' + date, Object.assign({ date }, r)];
+}
+function fromRows(rows) {
+  const d = blank();
+  for (const row of rows) {
+    if (row.deleted) continue;
+    if (row.coll === 'settings') d.settings = Object.assign(d.settings, row.data);
+    else if (row.coll === 'rates') { const { date, ...r } = row.data; d.rates[date] = r; }
+    else if (d[row.coll]) d[row.coll].push(row.data);
+  }
+  return d;
+}
+function snapshot(d) { const m = new Map(); for (const [c, id, r] of rowsOf(d)) m.set(c + '|' + id, JSON.stringify(r)); return m; }
+
+function writeCache() {
+  try { localStorage.setItem(cacheKey(), JSON.stringify(db)); } catch (e) { console.warn('cache', e); }
+  if (sync.mode === 'cloud') localStorage.setItem(pendKey(), JSON.stringify([...pending.values()]));
+}
+
+// Called after every change: caches locally and sends what changed to the cloud.
+export function save() {
+  ratesChanged();
+  if (sync.mode === 'cloud') {
+    const now = snapshot(db);
+    for (const [k, json] of now) if (snap.get(k) !== json) {
+      const [coll, ...rest] = k.split('|');
+      pending.set(k, { id: rest.join('|'), coll, data: JSON.parse(json), deleted: false });
+    }
+    for (const k of snap.keys()) if (!now.has(k)) {
+      const [coll, ...rest] = k.split('|');
+      pending.set(k, { id: rest.join('|'), coll, data: {}, deleted: true });
+    }
+    snap = now;
+    flushSoon();
+  }
+  writeCache();
+}
+
+let flushTimer = null, flushing = false;
+function flushSoon() { clearTimeout(flushTimer); flushTimer = setTimeout(flush, 250); setState(); }
+export async function flush() {
+  if (!client || flushing || !pending.size) { setState(); return; }
+  if (!navigator.onLine) { setState('offline'); return; }
+  flushing = true; setState('syncing');
+  const batch = [...pending.entries()].slice(0, 500);
+  try {
+    const { error } = await client.from('records').upsert(batch.map(([, r]) => r));
+    if (error) throw error;
+    for (const [k, r] of batch) if (pending.get(k) === r) pending.delete(k);
+    sync.error = '';
+  } catch (e) {
+    sync.error = e.message || String(e);
+    flushing = false; setState('error'); writeCache();
+    setTimeout(flush, 15000);
+    return;
+  }
+  flushing = false; writeCache();
+  if (pending.size) flush(); else setState();
+}
+function setState(s) {
+  sync.pending = pending.size;
+  sync.state = s || (sync.mode === 'local' ? 'local' : !navigator.onLine ? 'offline' : pending.size ? 'syncing' : 'synced');
+  notify(false);
+}
+
+// Pull every row from the cloud and rebuild the database, keeping unsent local edits on top.
+export async function pull() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await client.from('records').select('id,coll,data,deleted').eq('deleted', false).range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) break;
+  }
+  const merged = new Map(rows.map(r => [r.coll + '|' + r.id, r]));
+  for (const [k, r] of pending) merged.set(k, r);
+  db = normalize(fromRows([...merged.values()]));
+  snap = snapshot(fromRows(rows));
+  for (const k of pending.keys()) snap.delete(k); // force resend of still-pending rows
+  ratesChanged(); writeCache(); notify(true);
+}
+
+function applyRemote(row) {
+  const k = row.coll + '|' + row.id;
+  if (pending.has(k)) return;                     // our own newer edit wins until it is sent
+  const json = row.deleted ? undefined : JSON.stringify(row.data);
+  if (snap.get(k) === json) return;               // echo of our own write
+  if (row.coll === 'settings') { if (!row.deleted) db.settings = Object.assign(db.settings, row.data); }
+  else if (row.coll === 'rates') { const { date, ...r } = row.data || {}; if (row.deleted) delete db.rates[row.id.slice(5)]; else db.rates[date] = r; }
+  else if (db[row.coll]) {
+    const list = db[row.coll]; const i = list.findIndex(x => x.id === row.id);
+    if (row.deleted) { if (i >= 0) list.splice(i, 1); }
+    else if (i >= 0) list[i] = row.data; else list.push(row.data);
+  }
+  if (json === undefined) snap.delete(k); else snap.set(k, json);
+  ratesChanged(); writeCache(); notify(true);
+}
+
+export function cloudClient() { return client; }
+
+// Start: local mode, or cloud mode with a signed-in user. Returns 'local' | 'login' | 'ready' | 'denied'.
+export async function start() {
+  const cfg = cloudConfig();
+  if (!cfg || !window.supabase) {
+    sync.mode = 'local';
+    db = normalize(JSON.parse(localStorage.getItem('dakik.local') || 'null') || {});
+    setState(); return 'local';
+  }
+  sync.mode = 'cloud';
+  if (!client) client = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
+  const { data } = await client.auth.getSession();
+  if (!data.session) return 'login';
+  return afterLogin(data.session.user);
+}
+async function afterLogin(user) {
+  sync.user = { id: user.id, email: user.email };
+  // instant start from this device's cache, then refresh from the cloud
+  db = normalize(JSON.parse(localStorage.getItem(cacheKey()) || 'null') || {});
+  pending = new Map((JSON.parse(localStorage.getItem(pendKey()) || '[]')).map(r => [r.coll + '|' + r.id, r]));
+  snap = snapshot(db); for (const k of pending.keys()) snap.delete(k);
+  const { data: me, error } = await client.from('members').select('user_id').eq('user_id', user.id).maybeSingle();
+  if (!error && !me) return 'denied';
+  try { await pull(); } catch (e) { sync.error = e.message; setState(navigator.onLine ? 'error' : 'offline'); }
+  client.channel('records').on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, p => p.new && p.new.id && applyRemote(p.new)).subscribe();
+  window.addEventListener('online', async () => { await flush(); try { await pull(); } catch (e) { /* keep cache */ } });
+  window.addEventListener('offline', () => setState('offline'));
+  flush();
+  return 'ready';
+}
+export async function signIn(email, password) {
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return afterLogin(data.user);
+}
+export async function resetPassword(email) {
+  const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  if (error) throw error;
+}
+export async function updatePassword(password) {
+  const { error } = await client.auth.updateUser({ password });
+  if (error) throw error;
+}
+export async function signOut() {
+  await flush();
+  if (client) await client.auth.signOut();
+  sync.user = null; db = blank(); snap = new Map(); pending = new Map();
+}
+
+// Copy all data of this device (local mode) into the cloud account.
+export function uploadLocal() {
+  const local = JSON.parse(localStorage.getItem('dakik.local') || 'null');
+  if (!local) return 0;
+  db = normalize(local); snap = new Map(); save();
+  return pending.size;
+}
+export function replaceAll(data) { db = normalize(data); save(); notify(true); }
+export function reset() { db = blank(); save(); notify(true); }
+
+// ---------------------------------------------------------------- exchange rates
+// db.rates[date] = { TRY: lira per 1 USD, EUR: euros per 1 USD, manual?: true }
 let sortedDates = null;
 function dates() { if (!sortedDates) sortedDates = Object.keys(db.rates).sort(); return sortedDates; }
 export function ratesChanged() { sortedDates = null; }
 
-// TRY value of one unit of `cur` on `date` (latest known rate on or before that day).
+// Units of `cur` per 1 USD on `date` (latest known rate on or before that day); 0 if unknown.
 export function rateOn(cur, date) {
-  if (cur === 'TRY') return 1;
-  const ds = dates();
-  if (!ds.length) return 0;
+  if (cur === BASE || !cur) return 1;
+  const ds = dates(); if (!ds.length) return 0;
+  date = date || today();
   let lo = 0, hi = ds.length - 1, best = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (ds[m] <= date) { best = m; lo = m + 1; } else hi = m - 1; }
   for (let i = best >= 0 ? best : 0; i >= 0 && i < ds.length; i += best >= 0 ? -1 : 1) {
@@ -64,120 +240,108 @@ export function rateOn(cur, date) {
   }
   return 0;
 }
-
-export function setRate(date, cur, value) {
-  db.rates[date] = Object.assign({}, db.rates[date], { [cur]: Number(value) });
-  ratesChanged(); save();
+export function setRate(date, values) {
+  db.rates[date] = Object.assign({}, db.rates[date], values, { manual: true });
+  save();
 }
-
-// Fetch daily ECB reference rates (Frankfurter, CORS-enabled) from `from` to today.
+// Daily ECB reference rates via Frankfurter (free, no key, allows browser requests).
 export async function fetchRates(from) {
   const start = from || db.settings.startDate || today();
-  const url = `https://api.frankfurter.app/${start}..?from=TRY&to=USD,EUR`;
-  const res = await fetch(url);
+  const res = await fetch(`https://api.frankfurter.app/${start}..?from=USD&to=TRY,EUR`);
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const j = await res.json();
   let n = 0;
   for (const [d, r] of Object.entries(j.rates || {})) {
-    const cur = db.rates[d] || {};
-    if (cur.manual) continue; // keep hand-entered rates
-    db.rates[d] = { USD: +(1 / r.USD).toFixed(4), EUR: +(1 / r.EUR).toFixed(4) };
-    n++;
+    if (db.rates[d] && db.rates[d].manual) continue;
+    db.rates[d] = { TRY: r.TRY, EUR: r.EUR }; n++;
   }
-  ratesChanged(); save();
+  if (n) save();
   return n;
 }
 
-// ---------- Demo data ----------
+// ---------------------------------------------------------------- demo data
 export function loadDemo() {
   const d = blank();
   d.settings = Object.assign({}, db.settings, { company: 'Call & Rent', startDate: '2026-06-30' });
   const id = () => uid();
-  // rates: smooth series from 2026-06-30 to today
-  const start = new Date('2026-06-30'), end = new Date();
-  for (let t = new Date(start), i = 0; t <= end; t.setDate(t.getDate() + 1), i++) {
-    d.rates[t.toISOString().slice(0, 10)] = { USD: +(40.2 + i * 0.012).toFixed(4), EUR: +(46.9 + i * 0.013).toFixed(4) };
-  }
+  const iso = dt => dt.toISOString().slice(0, 10);
+  const now = new Date();
+  for (let t = new Date('2026-06-30'), i = 0; t <= now; t.setDate(t.getDate() + 1), i++)
+    d.rates[iso(t)] = { TRY: +(40.2 + i * 0.012).toFixed(4), EUR: +(0.857 + Math.sin(i / 20) * 0.01).toFixed(4) };
+  const R = (cur, date) => cur === 'USD' ? 1 : d.rates[date][cur];
   const acc = (name, type, cur, opening) => { const a = { id: id(), name, type, cur, opening }; d.accounts.push(a); return a; };
-  const cashTRY = acc('الصندوق الرئيسي ₺', 'cash', 'TRY', 150000);
-  const cashUSD = acc('صندوق الدولار $', 'cash', 'USD', 8000);
+  const cashUSD = acc('الصندوق الرئيسي $', 'cash', 'USD', 15000);
+  const cashTRY = acc('صندوق الليرة ₺', 'cash', 'TRY', 150000);
   acc('صندوق اليورو €', 'cash', 'EUR', 1500);
-  const bank = acc('Kuveyt Türk', 'bank', 'TRY', 1500000);
+  const bank = acc('Kuveyt Türk ₺', 'bank', 'TRY', 1500000);
+  const bankUSD = acc('Kuveyt Türk $', 'bank', 'USD', 20000);
   const card = acc('Kuveyt Türk — Kredi kartı', 'card', 'TRY', 0);
   const emp = acc('صندوق أحمد (موظف)', 'employee', 'TRY', 0);
   const inv = (name, phone) => { const x = { id: id(), name, phone }; d.investors.push(x); return x; };
   const i1 = inv('Mehmet Yılmaz', '+905321112233'), i2 = inv('أبو خالد', '+905339998877'), i3 = inv('Ayşe Demir', '+905301234567');
   const car = (plate, model, year, price, cur, investorId, share, extra = {}) => {
     const pd = '2026-06-30';
-    const c = Object.assign({ id: id(), plate, model, year, purchaseDate: pd, purchasePrice: price, cur, rate: d.rates[pd][cur] || 1,
+    const c = Object.assign({ id: id(), plate, model, year, purchaseDate: pd, purchasePrice: price, cur, rate: R(cur, pd),
       investorId, share, ruleMaint: 'share', ruleIns: 'investor', ruleOther: 'share', lifeYears: 5, salvage: Math.round(price * 0.4) }, extra);
     d.cars.push(c); return c;
   };
   const cars = [
-    car('34 ABC 101', 'Toyota Corolla', 2024, 1250000, 'TRY', i1.id, 70),
+    car('34 ABC 101', 'Toyota Corolla', 2024, 31000, 'USD', i1.id, 70),
     car('34 DKK 202', 'Renault Clio', 2023, 950000, 'TRY', i1.id, 75),
     car('34 FRT 303', 'Hyundai Tucson', 2025, 42000, 'USD', i2.id, 70),
     car('34 GHK 404', 'Fiat Egea', 2023, 820000, 'TRY', i3.id, 75, { ruleIns: 'share' }),
     car('34 MNB 505', 'VW Passat', 2024, 38000, 'USD', '', 0),
-    car('34 PRS 606', 'Peugeot 2008', 2024, 1100000, 'TRY', i2.id, 70),
+    car('34 PRS 606', 'Peugeot 2008', 2024, 27500, 'USD', i2.id, 70),
   ];
   const cust = (name, phone) => { const x = { id: id(), name, phone }; d.customers.push(x); return x; };
   const custs = [cust('Ali Kaya', '+905551110001'), cust('سامر الحلبي', '+905551110002'), cust('John Smith', '+905551110003'),
     cust('Fatma Şahin', '+905551110004'), cust('مريم العلي', '+905551110005'), cust('Global Tours Ltd.', '+905551110006')];
   const sup = (name, category) => { const x = { id: id(), name, category }; d.suppliers.push(x); return x; };
   const s1 = sup('Oto Servis Kartal', 'maintenance'), s2 = sup('Anadolu Sigorta', 'insurance'), s3 = sup('Shell Ataşehir', 'fuel');
-  // contracts over months
   let no = 10450, seed = 7;
   const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-  const iso = (dt) => dt.toISOString().slice(0, 10);
-  const now = new Date();
   for (let t = new Date('2026-07-01'); t < now; t.setDate(t.getDate() + 3)) {
     for (const c of cars) {
       if (rnd() < 0.55) continue;
       const days = 2 + Math.floor(rnd() * 8);
       const s = new Date(t); const e = new Date(t); e.setDate(e.getDate() + days);
-      const usd = rnd() < 0.3; const daily = usd ? 70 + Math.round(rnd() * 30) : 2600 + Math.round(rnd() * 1200);
+      const usd = rnd() < 0.4; const daily = usd ? 70 + Math.round(rnd() * 30) : 2600 + Math.round(rnd() * 1200);
       const closed = e < new Date(now.getTime() - 7 * 864e5);
       const date = iso(s);
       const k = { id: id(), no: String(no++), date, end: iso(e), customerId: custs[Math.floor(rnd() * custs.length)].id, carId: c.id,
-        amount: daily * days, cur: usd ? 'USD' : 'TRY', rate: usd ? d.rates[date].USD : 1, status: closed ? 'closed' : 'open',
+        amount: daily * days, cur: usd ? 'USD' : 'TRY', rate: R(usd ? 'USD' : 'TRY', date), status: closed ? 'closed' : 'open',
         closeDate: closed ? iso(e) : '', extras: {}, src: 'import' };
       if (closed && !usd) { k.extras.hgs = Math.round(rnd() * 600); if (rnd() < 0.3) k.extras.cleaning = 750; if (rnd() < 0.2) k.extras.km = 1200; }
       d.contracts.push(k);
-      // most contracts paid
       if (rnd() < 0.85 || !closed) {
         const total = k.amount + Object.values(k.extras).reduce((a, b) => a + (+b || 0), 0);
-        const payAcc = k.cur === 'USD' ? cashUSD : (rnd() < 0.6 ? bank : (rnd() < 0.6 ? cashTRY : emp));
-        const amtTRY = total * k.rate;
-        const amount = payAcc.cur === 'USD' ? Math.round(total) : Math.round(amtTRY);
+        const payAcc = usd ? (rnd() < 0.5 ? cashUSD : bankUSD) : (rnd() < 0.6 ? bank : (rnd() < 0.6 ? cashTRY : emp));
         if (closed || rnd() < 0.5)
-          d.moves.push({ id: id(), date: k.closeDate || date, accountId: payAcc.id, dir: 'in', amount, rate: payAcc.cur === 'USD' ? k.rate : 1,
+          d.moves.push({ id: id(), date: k.closeDate || date, accountId: payAcc.id, dir: 'in', amount: total, rate: k.rate,
             kind: 'receipt', partyId: k.customerId, contractId: k.id, note: 'Sözleşme ' + k.no });
       }
     }
   }
-  // monthly bills
   for (let m = 6; m <= now.getMonth(); m++) {
-    const ds = (day) => iso(new Date(Date.UTC(2026, m, day)));
-    if (new Date(ds(1)) > now) break;
-    d.bills.push({ id: id(), date: ds(5), category: 'rent', amount: 45000, cur: 'TRY', rate: 1, accountId: bank.id, note: 'Ofis kirası' });
-    d.bills.push({ id: id(), date: ds(28) > iso(now) ? iso(now) : ds(28), category: 'salary', amount: 90000, cur: 'TRY', rate: 1, accountId: bank.id, note: 'Maaşlar' });
-    d.bills.push({ id: id(), date: ds(12), category: 'admin', amount: 8500, cur: 'TRY', rate: 1, accountId: card.id, note: 'Kırtasiye, internet' });
+    const ds = day => { const x = iso(new Date(Date.UTC(2026, m, day))); return x > iso(now) ? iso(now) : x; };
+    const bill = (o) => { const b = Object.assign({ id: id(), cur: 'TRY' }, o); b.rate = R(b.cur, b.date); d.bills.push(b); return b; };
+    bill({ date: ds(5), category: 'rent', amount: 45000, accountId: bank.id, note: 'Ofis kirası' });
+    bill({ date: ds(28), category: 'salary', amount: 90000, accountId: bank.id, note: 'Maaşlar' });
+    bill({ date: ds(12), category: 'admin', amount: 8500, accountId: card.id, note: 'Kırtasiye, internet' });
     for (const c of cars) {
-      if (rnd() < 0.5) d.bills.push({ id: id(), date: ds(8 + Math.floor(rnd() * 15)), supplierId: s1.id, carId: c.id, category: 'maintenance', amount: 3000 + Math.round(rnd() * 12000), cur: 'TRY', rate: 1, accountId: '', note: 'Periyodik bakım' });
-      d.bills.push({ id: id(), date: ds(3), supplierId: s2.id, carId: c.id, category: 'insurance', amount: 4200, cur: 'TRY', rate: 1, accountId: '', note: 'Kasko taksit' });
-      if (rnd() < 0.6) d.bills.push({ id: id(), date: ds(15), supplierId: s3.id, carId: c.id, category: 'fuel', amount: 1500 + Math.round(rnd() * 2000), cur: 'TRY', rate: 1, accountId: card.id, note: '' });
+      if (rnd() < 0.5) bill({ date: ds(8 + Math.floor(rnd() * 15)), supplierId: s1.id, carId: c.id, category: 'maintenance', amount: 3000 + Math.round(rnd() * 12000), accountId: '', note: 'Periyodik bakım' });
+      bill({ date: ds(3), supplierId: s2.id, carId: c.id, category: 'insurance', amount: 4200, accountId: '', note: 'Kasko taksit' });
+      if (rnd() < 0.6) bill({ date: ds(15), supplierId: s3.id, carId: c.id, category: 'fuel', amount: 1500 + Math.round(rnd() * 2000), accountId: card.id, note: '' });
     }
-    d.moves.push({ id: id(), date: ds(20) > iso(now) ? iso(now) : ds(20), accountId: bank.id, dir: 'out', amount: 60000, rate: 1, kind: 'supplier', partyId: s1.id, note: 'Servis ödemesi' });
-    d.moves.push({ id: id(), date: ds(20) > iso(now) ? iso(now) : ds(20), accountId: bank.id, dir: 'out', amount: 25200, rate: 1, kind: 'supplier', partyId: s2.id, note: 'Sigorta ödemesi' });
-    if (m > 6) for (const x of [i1, i2, i3]) d.moves.push({ id: id(), date: ds(10), accountId: bank.id, dir: 'out', amount: 40000, rate: 1, kind: 'investor', partyId: x.id, note: 'Aylık dağıtım' });
-    d.moves.push({ id: id(), date: ds(25) > iso(now) ? iso(now) : ds(25), accountId: emp.id, dir: 'out', amount: 15000, rate: 1, kind: 'transfer', transferId: 'tr' + m, note: 'Kasaya devir' });
-    d.moves.push({ id: id(), date: ds(25) > iso(now) ? iso(now) : ds(25), accountId: cashTRY.id, dir: 'in', amount: 15000, rate: 1, kind: 'transfer', transferId: 'tr' + m, note: 'Kasaya devir' });
+    const mv = o => d.moves.push(Object.assign({ id: id(), rate: R('TRY', o.date) }, o));
+    mv({ date: ds(20), accountId: bank.id, dir: 'out', amount: 60000, kind: 'supplier', partyId: s1.id, note: 'Servis ödemesi' });
+    mv({ date: ds(20), accountId: bank.id, dir: 'out', amount: 25200, kind: 'supplier', partyId: s2.id, note: 'Sigorta ödemesi' });
+    if (m > 6) for (const x of [i1, i2, i3]) d.moves.push({ id: id(), date: ds(10), accountId: bankUSD.id, dir: 'out', amount: 1000, rate: 1, kind: 'investor', partyId: x.id, note: 'Aylık dağıtım' });
+    mv({ date: ds(25), accountId: emp.id, dir: 'out', amount: 15000, kind: 'transfer', transferId: 'tr' + m, note: 'Kasaya devir' });
+    mv({ date: ds(25), accountId: cashTRY.id, dir: 'in', amount: 15000, kind: 'transfer', transferId: 'tr' + m, note: 'Kasaya devir' });
   }
-  // paid bills create their money movement
-  for (const b of d.bills) if (b.accountId) d.moves.push({ id: id(), date: b.date, accountId: b.accountId, dir: 'out', amount: b.amount, rate: 1, kind: b.supplierId ? 'supplier' : 'expense', partyId: b.supplierId || '', billId: b.id, note: b.note });
-  // one unmatched imported bank line and a rule
-  d.moves.push({ id: id(), date: iso(now), accountId: bank.id, dir: 'in', amount: 18500, rate: 1, kind: 'unassigned', note: 'FAST GELEN GLOBAL TOURS LTD', imported: true });
+  for (const b of d.bills) if (b.accountId) d.moves.push({ id: id(), date: b.date, accountId: b.accountId, dir: 'out', amount: b.amount, rate: b.rate, kind: b.supplierId ? 'supplier' : 'expense', partyId: b.supplierId || '', billId: b.id, note: b.note });
+  d.moves.push({ id: id(), date: iso(now), accountId: bank.id, dir: 'in', amount: 18500, rate: R('TRY', iso(now)), kind: 'unassigned', note: 'FAST GELEN GLOBAL TOURS LTD', imported: true });
   d.rules.push({ id: id(), keyword: 'SHELL', kind: 'supplier', partyId: s3.id });
   replaceAll(d);
 }

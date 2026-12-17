@@ -1,45 +1,149 @@
-// App shell: navigation, language switching and routing (#page/param).
+// App shell: sign-in, navigation, sync status, language and routing (#page/param).
 import { t, setLang, LANGS } from './i18n.js';
-import { db, save, fetchRates, today } from './store.js';
-import { h } from './ui.js';
+import { db, prefs, savePrefs, sync, start, signIn, resetPassword, updatePassword, signOut, onSync, fetchRates, today, cloudClient } from './store.js';
+import { h, toast } from './ui.js';
 import * as V from './views.js';
 
-const PAGES = [
-  ['dashboard', '◧'], ['contracts', '📄'], ['customers', '👤'], ['collections', '⏰'], ['cars', '🚗'], ['investors', '🤝'],
-  ['suppliers', '🏭'], ['bills', '🧾'], ['cash', '💰'], ['reports', '📊'], ['rates', '💱'], ['settings', '⚙'],
+// Line icons (24×24, stroke).
+const ICONS = {
+  dashboard: 'M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z',
+  contracts: 'M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6',
+  customers: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c0-4 3.6-6 8-6s8 2 8 6',
+  collections: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
+  cars: 'M3 17v-5l2.5-6h13L21 12v5z M3 12h18 M7.5 17v2 M16.5 17v2 M7 14.5h1 M16 14.5h1',
+  investors: 'M21 12a9 9 0 1 1-9-9v9z M15 3.6A9 9 0 0 1 20.4 9H15z',
+  suppliers: 'M2 6h12v10H2z M14 10h4l3 3v3h-7 M6 19.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M17 19.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+  bills: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6 M9 16h3',
+  cash: 'M3 7h18v13H3z M3 7l3-3h12v3 M16 13.5h2',
+  reports: 'M4 20V11 M10 20V5 M16 20v-6 M21 20H3',
+  rates: 'M4 8h15l-4-4 M20 16H5l4 4',
+  settings: 'M4 6h9 M17 6h3 M4 12h3 M11 12h9 M4 18h11 M19 18h1 M15 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M9 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  logout: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10',
+};
+export function icon(name, size = 18) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', size); svg.setAttribute('height', size);
+  svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'ico');
+  const p = document.createElementNS(ns, 'path'); p.setAttribute('d', ICONS[name]); svg.append(p);
+  return svg;
+}
+export function logoMark(size = 36, white) {
+  const wrap = h('span', { class: 'logo-mark', style: `width:${size}px;height:${size}px` });
+  wrap.innerHTML = `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${white ? '<rect x=".5" y=".5" width="63" height="63" rx="16" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-opacity=".25"/>' : '<rect width="64" height="64" rx="16" fill="#0B2540"/>'}<path d="M20 15h11a17 17 0 0 1 0 34H20z" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/><circle cx="30" cy="32" r="5" fill="#F4B23E"/></svg>`;
+  return wrap;
+}
+
+const GROUPS = [
+  [null, ['dashboard']],
+  ['grp_ops', ['contracts', 'customers', 'collections']],
+  ['grp_fleet', ['cars', 'investors']],
+  ['grp_fin', ['suppliers', 'bills', 'cash', 'reports', 'rates']],
+  [null, ['settings']],
 ];
+const GRP = { grp_ops: ['العمليات', 'Operasyon', 'Operations'], grp_fleet: ['الأسطول', 'Filo', 'Fleet'], grp_fin: ['المالية', 'Finans', 'Finance'] };
+const gl = k => GRP[k][{ ar: 0, tr: 1, en: 2 }[prefs.lang] || 0];
 
 function applyLang() {
-  setLang(db.settings.lang || 'ar');
-  const l = db.settings.lang || 'ar';
+  const l = LANGS[prefs.lang] ? prefs.lang : 'ar';
+  setLang(l);
   document.documentElement.lang = l;
   document.documentElement.dir = LANGS[l].dir;
-  document.title = t('appName');
+  document.title = t('appName') + ' — ' + t('slogan');
+}
+function langSwitch(onChange) {
+  return h('div', { class: 'langs' }, Object.entries(LANGS).map(([k, v]) => h('button', { class: prefs.lang === k ? 'on' : '', onclick: () => { prefs.lang = k; savePrefs(); onChange(); } }, v.name)));
+}
+
+function syncPill() {
+  const s = sync.state;
+  return h('div', { class: 'sync ' + s, title: sync.error || '', role: 'status' }, h('i'), t('s_' + s) + (sync.pending && s !== 'synced' ? ` (${sync.pending})` : ''));
 }
 
 function render() {
   applyLang();
   const [page, param] = (location.hash.slice(1) || 'dashboard').split('/');
-  const view = V[page] || V.dashboard;
-  const nav = h('nav', { class: 'side', 'aria-label': 'main' },
-    h('div', { class: 'brand' }, h('span', { class: 'logo' }, 'د'), h('div', null, h('strong', null, t('appName')), h('small', null, db.settings.company || t('tagline')))),
-    PAGES.map(([p, icon]) => h('a', { href: '#' + p, class: p === page ? 'on' : '', 'aria-current': p === page ? 'page' : null }, h('span', { class: 'ic', 'aria-hidden': 'true' }, icon), t('nav_' + p))),
-    h('div', { class: 'langs' }, Object.entries(LANGS).map(([k, v]) => h('button', { class: (db.settings.lang || 'ar') === k ? 'on' : '', onclick: () => { db.settings.lang = k; save(); render(); } }, v.name))));
+  const view = (V[page] && page !== 'setRerender' && page !== 'moveForm') ? V[page] : V.dashboard;
+  const cur = V[page] ? page : 'dashboard';
+  const nav = h('nav', { class: 'side', 'aria-label': t('appName') },
+    h('a', { class: 'brand', href: '#dashboard' }, logoMark(40, true), h('div', null, h('strong', null, t('appName')), h('small', null, t('slogan')))),
+    h('div', { class: 'company' }, db.settings.company || ''),
+    GROUPS.map(([g, pages]) => h('div', { class: 'grp' }, g ? h('div', { class: 'grp-t' }, gl(g)) : null,
+      pages.map(p => h('a', { href: '#' + p, class: p === cur ? 'on' : '', 'aria-current': p === cur ? 'page' : null }, icon(p), h('span', null, t('nav_' + p)))))),
+    h('div', { class: 'side-foot' },
+      syncPill(),
+      sync.user ? h('div', { class: 'me' }, h('span', { dir: 'ltr' }, sync.user.email), h('button', { class: 'icon', title: t('signOut'), 'aria-label': t('signOut'), onclick: async () => { await signOut(); location.hash = ''; location.reload(); } }, icon('logout'))) : null,
+      langSwitch(render)));
   let main;
   try { main = view(param); } catch (e) { console.error(e); main = h('pre', { class: 'error' }, e.stack || String(e)); }
-  const menuBtn = h('button', { class: 'menu-btn icon', 'aria-label': 'menu', onclick: () => document.body.classList.toggle('nav-open') }, '☰');
-  document.getElementById('app').replaceChildren(nav, h('main', null, menuBtn, main));
+  const top = h('div', { class: 'topbar' }, h('button', { class: 'menu-btn icon', 'aria-label': 'menu', onclick: () => document.body.classList.toggle('nav-open') }, '☰'),
+    h('span', { class: 'top-brand' }, logoMark(26), t('appName')));
+  const banner = sync.mode === 'local' && page !== 'settings' ? h('a', { class: 'banner', href: '#settings' }, '☁ ' + t('localBanner')) : null;
+  document.getElementById('app').replaceChildren(nav, h('main', null, top, banner, main), h('div', { class: 'scrim', onclick: () => document.body.classList.remove('nav-open') }));
   document.body.classList.remove('nav-open');
 }
 
-V.setRerender(render);
-window.addEventListener('hashchange', render);
-render();
+function renderLogin(message) {
+  applyLang();
+  const email = h('input', { type: 'email', autocomplete: 'username', required: true, dir: 'ltr' });
+  const pass = h('input', { type: 'password', autocomplete: 'current-password', required: true, dir: 'ltr' });
+  const msg = h('p', { class: 'login-msg', role: 'alert' }, message || '');
+  const btn = h('button', { type: 'submit', class: 'primary big' }, t('signIn'));
+  const formEl = h('form', { class: 'login-form', onsubmit: async e => {
+    e.preventDefault(); btn.disabled = true; msg.textContent = '';
+    try {
+      const st = await signIn(email.value.trim(), pass.value);
+      if (st === 'denied') { msg.textContent = t('denied'); await signOut(); btn.disabled = false; return; }
+      boot2();
+    } catch (err) { msg.textContent = t('loginFailed'); btn.disabled = false; }
+  } },
+    h('h1', null, t('signIn')),
+    h('label', null, t('email'), email), h('label', null, t('password'), pass), btn, msg,
+    h('button', { type: 'button', class: 'link', onclick: async () => {
+      if (!email.value) { email.focus(); return; }
+      try { await resetPassword(email.value.trim()); msg.textContent = t('resetSent'); } catch (err) { msg.textContent = err.message; }
+    } }, t('forgot')));
+  document.getElementById('app').replaceChildren(h('div', { class: 'login' },
+    h('section', { class: 'login-brand' },
+      h('div', { class: 'rings', 'aria-hidden': 'true' }),
+      h('div', { class: 'lb-top' }, logoMark(56, true), h('div', null, h('strong', null, t('appName')), h('small', null, 'DAKIK'))),
+      h('div', { class: 'lb-mid' }, h('h2', null, t('slogan')), h('ul', null, ['f1', 'f2', 'f3'].map(k => h('li', null, t(k)))))),
+    h('section', { class: 'login-side' }, langSwitch(() => renderLogin()), formEl)));
+  email.focus();
+}
 
-// Refresh exchange rates once a day in the background.
-(async () => {
-  const last = Object.keys(db.rates).sort().pop();
-  if (last === today() || localStorage.getItem('dakik.ratesTried') === today()) return;
-  localStorage.setItem('dakik.ratesTried', today());
-  try { const n = await fetchRates(last || db.settings.startDate); if (n) render(); } catch (e) { console.warn('rates', e); }
-})();
+let renderTimer = null;
+function scheduleRender() { clearTimeout(renderTimer); renderTimer = setTimeout(render, 300); }
+function paintSync() { const el = document.querySelector('.sync'); if (el) el.replaceWith(syncPill()); }
+
+function boot2() {
+  V.setRerender(render);
+  render();
+  onSync(changed => changed ? scheduleRender() : paintSync());
+  window.addEventListener('hashchange', render);
+  // refresh exchange rates once a day
+  (async () => {
+    const last = Object.keys(db.rates).sort().pop();
+    if (last === today() || localStorage.getItem('dakik.ratesTried') === today()) return;
+    localStorage.setItem('dakik.ratesTried', today());
+    try { const n = await fetchRates(last || db.settings.startDate); if (n) render(); } catch (e) { console.warn('rates', e); }
+  })();
+}
+
+async function boot() {
+  applyLang();
+  document.getElementById('app').replaceChildren(h('div', { class: 'splash' }, logoMark(64), h('p', null, t('slogan'))));
+  let st;
+  try { st = await start(); } catch (e) { console.error(e); st = 'login'; }
+  const c = cloudClient();
+  if (c) c.auth.onAuthStateChange(async (event) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      const p = prompt(t('newPassword'));
+      if (p) { try { await updatePassword(p); toast(t('saved')); } catch (e) { toast(e.message, true); } }
+    }
+  });
+  if (st === 'login') return renderLogin();
+  if (st === 'denied') { await signOut(); return renderLogin(t('denied')); }
+  boot2();
+}
+boot();

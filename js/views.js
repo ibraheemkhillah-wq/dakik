@@ -1,11 +1,11 @@
 // All screens of the app.
 import { t } from './i18n.js';
-import { db, save, upsert, remove, byId, uid, today, rateOn, setRate, fetchRates, loadDemo, replaceAll, reset,
-  CURS, SYM, BILL_CATS, EXTRAS, ACC_TYPES, MOVE_KINDS } from './store.js';
+import { db, save, upsert, remove, byId, uid, today, rateOn, setRate, fetchRates, loadDemo, replaceAll, reset, prefs, savePrefs,
+  sync, cloudConfig, setCloudConfig, uploadLocal, signOut, updatePassword, BASE, CURS, SYM, BILL_CATS, EXTRAS, ACC_TYPES, MOVE_KINDS } from './store.js';
 import * as C from './calc.js';
 import { h, num, money, pct, fdate, monthName, monthShort, toast, modal, form, table, badge, barChart, readSheet, parseDate, parseAmount, download } from './ui.js';
 
-const disp = () => db.settings.display || 'TRY';
+const disp = () => prefs.display || BASE;
 const cv = (v, d) => C.conv(v, d, disp());
 const M = (v, round) => money(v, disp(), round);
 const name = (coll, id) => (byId(coll, id) || {}).name || (coll === 'cars' ? (byId('cars', id) || {}).plate : '') || '';
@@ -31,10 +31,17 @@ function rateFields(rec) {
 }
 function syncRate(dateKey = 'date', curKey = 'cur') {
   return (vals, inputs) => {
-    const r = rateOn(vals[curKey] || 'TRY', vals[dateKey] || today());
+    const r = rateOn(vals[curKey] || BASE, vals[dateKey] || today());
     inputs.rate.value = r || '';
     if (!r) toast(t('noRate'), true);
   };
+}
+// Rate to store on a document: the one typed in, else the day's rate. Returns 0 (and warns) if unknown.
+function needRate(cur, typed, date) {
+  if (cur === BASE) return 1;
+  const r = Number(typed) || rateOn(cur, date);
+  if (!r) toast(t('noRate'), true);
+  return r;
 }
 function printable(el) { return h('div', { class: 'print-area' }, el); }
 function printBtn() { return h('button', { class: 'ghost', onclick: () => window.print() }, '🖨 ' + t('print')); }
@@ -44,8 +51,8 @@ function periodPicker(state, onChange) {
     h('label', null, t('to'), h('input', { type: 'date', value: state.to, onchange: e => { state.to = e.target.value; onChange(); } })));
 }
 function displayToggle() {
-  return h('div', { class: 'seg', role: 'group', 'aria-label': t('showIn') }, ['TRY', 'USD'].map(c =>
-    h('button', { class: disp() === c ? 'on' : '', onclick: () => { db.settings.display = c; save(); rerender(); } }, SYM[c] + ' ' + c)));
+  return h('div', { class: 'seg', role: 'group', 'aria-label': t('showIn') }, CURS.map(c =>
+    h('button', { class: disp() === c ? 'on' : '', onclick: () => { prefs.display = c; savePrefs(); rerender(); } }, SYM[c] + ' ' + c)));
 }
 
 // =====================================================================
@@ -60,7 +67,7 @@ export function dashboard() {
   }
   const [mFrom, mTo] = C.monthRange(today().slice(0, 7));
   const p = C.pnl(mFrom, mTo, disp());
-  const cash = sum(db.accounts, a => cv(C.accountTRY(a), today()));
+  const cash = sum(db.accounts, a => cv(C.accountBase(a), today()));
   const recv = sum(C.aging(), r => r.total);
   const invOwed = sum(db.investors, i => C.investorBalance(i));
   const kpi = (label, val, sub) => h('div', { class: 'kpi' }, h('span', null, label), h('strong', null, val), sub ? h('small', null, sub) : null);
@@ -127,15 +134,15 @@ export function contracts(param) {
       { label: t('endDate'), get: k => fdate(k.end), sort: k => k.end },
       { label: t('customer'), get: k => name('customers', k.customerId) },
       { label: t('car'), get: k => (byId('cars', k.carId) || {}).plate || '' },
-      { label: t('contractTotal'), num: 1, get: k => money(C.contractTotal(k), k.cur), sort: C.contractTRY },
-      { label: t('due'), num: 1, get: k => { const d = C.contractTRY(k) - C.contractPaidTRY(k); return d > 0.5 ? h('span', { class: 'warn' }, money(d)) : '—'; } },
+      { label: t('contractTotal'), num: 1, get: k => money(C.contractTotal(k), k.cur), sort: C.contractBase },
+      { label: t('due'), num: 1, get: k => { const d = C.contractBase(k) - C.contractPaid(k); return d > 0.01 ? h('span', { class: 'warn' }, money(d)) : '—'; } },
       { label: t('status'), get: k => badge(t(k.status || 'open'), k.status === 'closed' ? 'ok' : 'info') },
       { label: t('source'), get: k => t('src_' + (k.src || 'manual')) }],
       list, { onRow: contractForm, search: true })));
 }
 
 function contractForm(k) {
-  const rec = Object.assign({ date: today(), cur: 'TRY', rate: 1, status: 'open', extras: {} }, k);
+  const rec = Object.assign({ date: today(), cur: BASE, rate: 1, status: 'open', extras: {} }, k);
   for (const x of EXTRAS) rec['x_' + x] = (rec.extras || {})[x] || '';
   const fields = [
     { k: 'no', label: t('contractNo'), req: 1 },
@@ -157,7 +164,7 @@ function contractForm(k) {
     if (db.contracts.some(x => x.no === vals.no && x.id !== k.id)) { toast(t('contractNo') + ' ' + vals.no + ' ✕', true); return; }
     const out = Object.assign({}, k, vals, { extras: {} });
     for (const x of EXTRAS) { if (vals['x_' + x]) out.extras[x] = vals['x_' + x]; delete out['x_' + x]; }
-    if (!out.rate) out.rate = rateOn(out.cur, out.date) || 1;
+    out.rate = needRate(out.cur, out.rate, out.date); if (!out.rate) return;
     if (out.status === 'closed' && !out.closeDate) out.closeDate = out.end || today();
     out.src = k.src || 'manual';
     upsert('contracts', out); toast(t('saved')); m.close(); rerender();
@@ -242,7 +249,7 @@ function importContracts() {
       const plate = String(get(r, 'plate') || '').toUpperCase().replace(/\s+/g, ' ').trim();
       const norm = p => p.replace(/\s/g, '');
       let car = db.cars.find(x => norm(x.plate) === norm(plate));
-      if (!car) { car = { id: uid(), plate, model: String(get(r, 'model') || ''), cur: 'TRY', share: 0, ruleMaint: 'share', ruleIns: 'share', ruleOther: 'share', lifeYears: 5 }; db.cars.push(car); }
+      if (!car) { car = { id: uid(), plate, model: String(get(r, 'model') || ''), cur: BASE, share: 0, ruleMaint: 'share', ruleIns: 'share', ruleOther: 'share', lifeYears: 5 }; db.cars.push(car); }
       let cur = String(get(r, 'currency') || 'TRY').toUpperCase();
       cur = /USD|\$|DOLAR|DOLLAR/.test(cur) ? 'USD' : /EUR|€|AVRO|EURO/.test(cur) ? 'EUR' : 'TRY';
       const st = String(get(r, 'status') || '').toLowerCase();
@@ -256,7 +263,7 @@ function importContracts() {
         status: closed ? 'closed' : 'open', closeDate: closed ? (closeDate || parseDate(get(r, 'end')) || today()) : '',
       });
       rec.extras = Object.assign({}, ex && ex.extras, extras);
-      if (!ex || !rec.rate || ex.cur !== cur) rec.rate = rateOn(cur, date) || 1;
+      if (!ex || !rec.rate || ex.cur !== cur) rec.rate = rateOn(cur, date) || 0;
       if (ex) u++; else { db.contracts.push(rec); n++; }
     }
     save();
@@ -288,47 +295,48 @@ function customerEdit(c) {
 // Simple, non-accounting statement for the customer (R-26).
 function customerStatement(c) {
   const items = [];
-  if (+c.opening) items.push({ date: db.settings.startDate, text: t('opening'), plus: +c.opening, minus: 0 });
+  if (+c.opening) items.push({ date: db.settings.startDate, text: t('opening'), plus: cv(+c.opening, db.settings.startDate), minus: 0 });
   for (const k of db.contracts.filter(k => k.customerId === c.id)) {
     const car = byId('cars', k.carId);
-    items.push({ date: k.date, text: t('rentalFor', { car: car ? '\u2066' + car.plate + '\u2069' : '', from: fdate(k.date), to: fdate(k.end) }) + (k.cur !== 'TRY' ? ` (${money(C.contractTotal(k), k.cur)})` : ''), plus: C.contractTRY(k), minus: 0 });
+    items.push({ date: k.date, text: t('rentalFor', { car: car ? '\u2066' + car.plate + '\u2069' : '', from: fdate(k.date), to: fdate(k.end) }) + (k.cur !== disp() ? ` (${money(C.contractTotal(k), k.cur)})` : ''), plus: cv(C.contractBase(k), k.date), minus: 0 });
   }
-  for (const m of db.moves.filter(m => m.kind === 'receipt' && m.partyId === c.id)) items.push({ date: m.date, text: t('paymentThanks'), plus: 0, minus: C.tryOf(m) * (m.dir === 'in' ? 1 : -1) });
+  for (const m of db.moves.filter(m => m.kind === 'receipt' && m.partyId === c.id)) items.push({ date: m.date, text: t('paymentThanks'), plus: 0, minus: cv(C.baseOf(m), m.date) * (m.dir === 'in' ? 1 : -1) });
   items.sort((a, b) => a.date < b.date ? -1 : 1);
   let bal = 0; for (const i of items) { bal += i.plus - i.minus; i.bal = bal; }
   return printable(h('div', { class: 'statement' },
     h('div', { class: 'st-head' }, h('div', null, h('h2', null, db.settings.company), h('div', null, t('simpleStatement'))),
       h('div', null, h('strong', null, c.name), h('div', { dir: 'ltr' }, c.phone || ''), h('div', null, fdate(today())))),
     table([{ label: t('date'), get: i => fdate(i.date), nosort: 1 }, { label: t('description'), get: i => i.text, nosort: 1 },
-      { label: t('amount'), num: 1, get: i => i.plus ? money(i.plus) : '', nosort: 1 }, { label: t('paid'), num: 1, get: i => i.minus ? money(i.minus) : '', nosort: 1 },
-      { label: t('balance'), num: 1, get: i => money(i.bal), nosort: 1 }], items),
-    h('div', { class: 'st-total' }, t('youOwe') + ': ', h('strong', null, money(bal)))));
+      { label: t('amount'), num: 1, get: i => i.plus ? M(i.plus) : '', nosort: 1 }, { label: t('paid'), num: 1, get: i => i.minus ? M(i.minus) : '', nosort: 1 },
+      { label: t('balance'), num: 1, get: i => M(i.bal), nosort: 1 }], items),
+    h('div', { class: 'st-total' }, t('youOwe') + ': ', h('strong', null, M(bal)))));
 }
 function customerView(c) {
+  const body = h('div'); const draw = () => body.replaceChildren(customerStatement(c)); draw();
   const m = modal(c.name, [
     h('div', { class: 'row no-print' },
       h('button', { onclick: () => { m.close(); customerEdit(c); } }, t('edit')),
       h('button', { onclick: () => { m.close(); moveForm({ kind: 'receipt', partyId: c.id, dir: 'in' }); } }, '💵 ' + t('receivePayment')),
-      h('span', { class: 'grow' }), printBtn()),
-    customerStatement(c)], { wide: 1, onClose: () => history.replaceState(null, '', '#' + location.hash.slice(1).split('/')[0]) });
+      displayToggleLocal(draw), h('span', { class: 'grow' }), printBtn()),
+    body], { wide: 1, onClose: () => history.replaceState(null, '', '#' + location.hash.slice(1).split('/')[0]) });
 }
 
 export function collections() {
   const rows = C.aging();
   const tot = k => sum(rows, r => r[k]);
-  const late = rows.filter(r => r.oldest > 0 && r.total > 0.5).sort((a, b) => b.oldest - a.oldest);
+  const late = rows.filter(r => r.oldest > 0 && r.total > 0.01).sort((a, b) => b.oldest - a.oldest);
   const level = d => d > 30 ? 3 : d > 7 ? 2 : 1;
   return h('div', { class: 'stack' },
     toolbar(h('h1', null, t('nav_collections'))),
     card(t('aging'), table([
       { label: t('customer'), get: r => r.cu.name },
-      { label: t('b_current'), num: 1, get: r => money(r.current, 'TRY', 1), sort: r => r.current },
-      { label: t('b_30'), num: 1, get: r => money(r.d30, 'TRY', 1), sort: r => r.d30 },
-      { label: t('b_60'), num: 1, get: r => money(r.d60, 'TRY', 1), sort: r => r.d60 },
-      { label: t('b_90'), num: 1, get: r => money(r.d90, 'TRY', 1), sort: r => r.d90 },
-      { label: t('b_90p'), num: 1, get: r => money(r.d90p, 'TRY', 1), sort: r => r.d90p },
-      { label: t('total'), num: 1, get: r => h('strong', null, money(r.total, 'TRY', 1)), sort: r => r.total }],
-      rows, { onRow: r => customerView(r.cu), foot: [t('total'), ...['current', 'd30', 'd60', 'd90', 'd90p', 'total'].map(k => money(tot(k), 'TRY', 1))] })),
+      { label: t('b_current'), num: 1, get: r => money(r.current, BASE, 1), sort: r => r.current },
+      { label: t('b_30'), num: 1, get: r => money(r.d30, BASE, 1), sort: r => r.d30 },
+      { label: t('b_60'), num: 1, get: r => money(r.d60, BASE, 1), sort: r => r.d60 },
+      { label: t('b_90'), num: 1, get: r => money(r.d90, BASE, 1), sort: r => r.d90 },
+      { label: t('b_90p'), num: 1, get: r => money(r.d90p, BASE, 1), sort: r => r.d90p },
+      { label: t('total'), num: 1, get: r => h('strong', null, money(r.total, BASE, 1)), sort: r => r.total }],
+      rows, { onRow: r => customerView(r.cu), foot: [t('total'), ...['current', 'd30', 'd60', 'd90', 'd90p', 'total'].map(k => money(tot(k), BASE, 1))] })),
     card(t('overdue'), table([
       { label: t('customer'), get: r => r.cu.name }, { label: t('phone'), get: r => h('span', { dir: 'ltr' }, r.cu.phone || '') },
       { label: t('daysLate'), num: 1, get: r => String(r.oldest), sort: r => r.oldest },
@@ -337,7 +345,8 @@ export function collections() {
       { label: t('lastReminder'), get: r => { const l = (r.cu.reminders || []).slice(-1)[0]; return l ? fdate(l.date) + ' · ' + t('lvl' + l.level) : '—'; } },
       { label: '', nosort: 1, get: r => {
         const lv = level(r.oldest);
-        const msg = t('msg_lvl' + lv, { name: r.cu.name, amount: money(r.total), company: db.settings.company, days: r.oldest });
+        const cc = C.customerCurrency(r.cu);
+        const msg = t('msg_lvl' + lv, { name: r.cu.name, amount: money(C.conv(r.total, today(), cc), cc), company: db.settings.company, days: r.oldest });
         const phone = (r.cu.phone || '').replace(/\D/g, '');
         return h('div', { class: 'row tight' },
           phone ? h('a', { class: 'btn small', target: '_blank', rel: 'noopener', href: `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` }, t('sendWhatsapp')) : null,
@@ -366,7 +375,7 @@ export function cars(param) {
       rows, { onRow: x => carView(x.c), search: true })));
 }
 function carEdit(c) {
-  const rec = Object.assign({ cur: 'TRY', rate: 1, share: 70, ruleMaint: 'share', ruleIns: 'share', ruleOther: 'share', lifeYears: 5, purchaseDate: today() }, c);
+  const rec = Object.assign({ cur: BASE, rate: 1, share: 70, ruleMaint: 'share', ruleIns: 'share', ruleOther: 'share', lifeYears: 5, purchaseDate: today() }, c);
   const rules = [['share', t('r_share')], ['investor', t('r_investor')], ['company', t('r_company')]];
   let m;
   const f = form([
@@ -387,8 +396,8 @@ function carEdit(c) {
     { k: 'note', label: t('note'), type: 'textarea', full: 1 }], rec, v => {
     if (v.share < 0 || v.share > 100) { toast(t('investorShare') + ' 0–100', true); return; }
     const out = Object.assign({}, c, v);
-    if (!out.rate) out.rate = rateOn(out.cur, out.purchaseDate) || 1;
-    if (out.saleDate) out.saleRate = rateOn(out.saleCur || 'TRY', out.saleDate) || 1;
+    out.rate = needRate(out.cur, out.rate, out.purchaseDate); if (!out.rate) return;
+    if (out.saleDate) { out.saleRate = needRate(out.saleCur || BASE, 0, out.saleDate); if (!out.saleRate) return; }
     upsert('cars', out); m.close(); rerender();
   });
   m = modal(c.id ? c.plate : t('add') + ' — ' + t('car'), [f, c.id ? h('div', { class: 'row' }, h('span', { class: 'grow' }),
@@ -411,7 +420,7 @@ function carView(c) {
         c.investorId ? line(t('investorProfit'), M(r.investor)) : null, c.investorId ? line(t('companyProfit'), M(r.company)) : null)),
       h('h3', null, t('expenses')),
       table([{ label: t('date'), get: b => fdate(b.date), sort: b => b.date }, { label: t('category'), get: b => t('c_' + b.category) },
-        { label: t('supplier'), get: b => name('suppliers', b.supplierId) }, { label: t('amount'), num: 1, get: b => money(b.amount, b.cur), sort: C.tryOf }], bills))));
+        { label: t('supplier'), get: b => name('suppliers', b.supplierId) }, { label: t('amount'), num: 1, get: b => money(b.amount, b.cur), sort: C.baseOf }], bills))));
   };
   draw();
   modal(c.plate, [h('div', { class: 'row no-print' }, h('button', { onclick: () => { carEdit(c); } }, t('edit')), periodPicker(st, draw), displayToggleLocal(draw), h('span', { class: 'grow' }), printBtn()), body],
@@ -419,7 +428,7 @@ function carView(c) {
 }
 function displayToggleLocal(draw) {
   const wrap = h('div', { class: 'seg' });
-  const paint = () => wrap.replaceChildren(...['TRY', 'USD'].map(c => h('button', { class: disp() === c ? 'on' : '', onclick: () => { db.settings.display = c; save(); paint(); draw(); } }, SYM[c])));
+  const paint = () => wrap.replaceChildren(...CURS.map(c => h('button', { class: disp() === c ? 'on' : '', onclick: () => { prefs.display = c; savePrefs(); paint(); draw(); } }, SYM[c])));
   paint(); return wrap;
 }
 
@@ -513,8 +522,8 @@ function supplierEdit(s) {
 function supplierView(s) {
   const items = [];
   if (+s.opening) items.push({ date: db.settings.startDate, text: t('opening'), cr: +s.opening, dr: 0 });
-  for (const b of db.bills.filter(b => b.supplierId === s.id)) items.push({ date: b.date, text: t('c_' + b.category) + (b.carId ? ' · ' + carName(b.carId) : '') + (b.note ? ' · ' + b.note : ''), cr: C.tryOf(b), dr: 0 });
-  for (const m of db.moves.filter(m => m.kind === 'supplier' && m.partyId === s.id)) items.push({ date: m.date, text: t('k_supplier') + ' · ' + name('accounts', m.accountId), cr: 0, dr: C.tryOf(m) * (m.dir === 'out' ? 1 : -1) });
+  for (const b of db.bills.filter(b => b.supplierId === s.id)) items.push({ date: b.date, text: t('c_' + b.category) + (b.carId ? ' · ' + carName(b.carId) : '') + (b.note ? ' · ' + b.note : ''), cr: C.baseOf(b), dr: 0 });
+  for (const m of db.moves.filter(m => m.kind === 'supplier' && m.partyId === s.id)) items.push({ date: m.date, text: t('k_supplier') + ' · ' + name('accounts', m.accountId), cr: 0, dr: C.baseOf(m) * (m.dir === 'out' ? 1 : -1) });
   items.sort((a, b) => a.date < b.date ? -1 : 1);
   let bal = 0; for (const i of items) { bal += i.cr - i.dr; i.bal = bal; }
   const m = modal(s.name, [h('div', { class: 'row no-print' },
@@ -541,13 +550,14 @@ export function bills() {
       { label: t('date'), get: b => fdate(b.date), sort: b => b.date, text: b => (b.note || '') + ' ' + name('suppliers', b.supplierId) + ' ' + carName(b.carId) },
       { label: t('category'), get: b => t('c_' + b.category) }, { label: t('supplier'), get: b => name('suppliers', b.supplierId) },
       { label: t('car'), get: b => (byId('cars', b.carId) || {}).plate || '' },
-      { label: t('amount'), num: 1, get: b => money(b.amount, b.cur), sort: C.tryOf },
+      { label: t('amount'), num: 1, get: b => money(b.amount, b.cur), sort: C.baseOf },
       { label: t('paidFrom'), get: b => b.accountId ? name('accounts', b.accountId) : (b.supplierId ? badge(t('onCredit'), 'info') : '') },
       { label: t('note'), get: b => b.note || '' }],
-      list, { onRow: billForm, search: true, foot: [t('total'), '', '', '', money(sum(list, C.tryOf)), '', ''] })));
+      list, { onRow: billForm, search: true, foot: [t('total'), '', '', '', money(sum(list, C.baseOf)), '', ''] })));
 }
 function billForm(b) {
-  const rec = Object.assign({ date: today(), cur: 'TRY', rate: 1, category: 'maintenance' }, b);
+  const rec = Object.assign({ date: today(), cur: 'TRY', category: 'maintenance' }, b);
+  if (!rec.rate) rec.rate = rateOn(rec.cur, rec.date) || '';
   let m;
   const f = form([
     { k: 'date', label: t('date'), type: 'date', req: 1, onchange: syncRate() },
@@ -559,14 +569,15 @@ function billForm(b) {
     { k: 'accountId', label: t('paidFrom'), type: 'select', options: [['', t('onCredit')], ...db.accounts.map(a => [a.id, a.name + ' (' + a.cur + ')'])] },
     { k: 'note', label: t('note'), type: 'textarea', full: 1 }], rec, v => {
     if (!v.accountId && !v.supplierId) { toast(t('paidFrom') + ' / ' + t('supplier') + ': ' + t('required'), true); return; }
-    const out = upsert('bills', Object.assign({}, b, v, { rate: v.rate || rateOn(v.cur, v.date) || 1 }));
+    const rate = needRate(v.cur, v.rate, v.date); if (!rate) return;
+    const out = upsert('bills', Object.assign({}, b, v, { rate }));
     // keep the linked payment in step with the bill
     db.moves = db.moves.filter(x => x.billId !== out.id);
     if (out.accountId) {
       const acc = byId('accounts', out.accountId);
-      const tryv = out.amount * out.rate;
-      const accRate = acc.cur === 'TRY' ? 1 : (acc.cur === out.cur ? out.rate : rateOn(acc.cur, out.date) || 1);
-      db.moves.push({ id: uid(), date: out.date, accountId: acc.id, dir: 'out', amount: +(tryv / accRate).toFixed(2), rate: accRate,
+      const accRate = acc.cur === out.cur ? out.rate : (acc.cur === BASE ? 1 : rateOn(acc.cur, out.date));
+      const amount = acc.cur === out.cur ? out.amount : +(out.amount / out.rate * accRate).toFixed(2);
+      db.moves.push({ id: uid(), date: out.date, accountId: acc.id, dir: 'out', amount, rate: accRate,
         kind: out.supplierId ? 'supplier' : 'expense', partyId: out.supplierId || '', billId: out.id, note: out.note || t('c_' + out.category) });
     }
     save(); m.close(); rerender();
@@ -603,7 +614,7 @@ export function cash(param) {
       h('button', { class: 'primary', onclick: () => moveForm({}) }, '+ ' + t('newMove'))),
     card(t('accounts'), h('div', { class: 'acc-grid' }, db.accounts.map(a => h('button', { class: 'acc' + (mState.acc === a.id ? ' on' : ''), onclick: () => { mState.acc = mState.acc === a.id ? '' : a.id; mState.tab = 'moves'; rerender(); }, ondblclick: () => accountEdit(a) },
       h('span', null, t('a_' + a.type) + ' · ' + a.cur), h('strong', null, a.name), h('b', null, money(C.accountBalance(a), a.cur)))),
-      db.accounts.length ? h('div', { class: 'acc total' }, h('span', null, t('total') + ' ' + t('inTRY')), h('b', null, money(sum(db.accounts, a => C.accountTRY(a))))) : null),
+      db.accounts.length ? h('div', { class: 'acc total' }, h('span', null, t('total') + ' ' + t('inBase')), h('b', null, money(sum(db.accounts, a => C.accountBase(a))))) : null),
       mState.acc ? h('div', { class: 'row' }, h('button', { class: 'small', onclick: () => accountEdit(byId('accounts', mState.acc)) }, t('edit') + ': ' + name('accounts', mState.acc))) : null),
     h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) => h('button', { role: 'tab', 'aria-selected': mState.tab === k, class: mState.tab === k ? 'on' : '', onclick: () => { mState.tab = k; rerender(); } }, l))),
     card(null, content));
@@ -629,8 +640,8 @@ function movesTable(list) {
     { label: t('type'), get: m => badge(t('k_' + m.kind), m.kind === 'unassigned' ? 'warn' : '') },
     { label: t('party'), get: m => partyName(m) },
     { label: t('description'), get: m => m.note || '' },
-    { label: t('in'), num: 1, get: m => m.dir === 'in' ? h('span', { class: 'pos' }, money(m.amount, (byId('accounts', m.accountId) || {}).cur || 'TRY')) : '', sort: m => m.dir === 'in' ? +m.amount : 0 },
-    { label: t('out'), num: 1, get: m => m.dir === 'out' ? h('span', { class: 'neg' }, money(m.amount, (byId('accounts', m.accountId) || {}).cur || 'TRY')) : '', sort: m => m.dir === 'out' ? +m.amount : 0 },
+    { label: t('in'), num: 1, get: m => m.dir === 'in' ? h('span', { class: 'pos' }, money(m.amount, (byId('accounts', m.accountId) || {}).cur || BASE)) : '', sort: m => m.dir === 'in' ? +m.amount : 0 },
+    { label: t('out'), num: 1, get: m => m.dir === 'out' ? h('span', { class: 'neg' }, money(m.amount, (byId('accounts', m.accountId) || {}).cur || BASE)) : '', sort: m => m.dir === 'out' ? +m.amount : 0 },
     ...(running ? [{ label: t('balance'), num: 1, get: m => money(running.get(m.id), acc.cur), nosort: 1 }] : [])],
   list, { onRow: m => m.billId ? billForm(byId('bills', m.billId)) : m.kind === 'transfer' ? transferForm(m) : moveForm(m), search: true });
 }
@@ -638,7 +649,7 @@ function accountEdit(a) {
   let m;
   const f = form([{ k: 'name', label: t('name'), req: 1 }, { k: 'type', label: t('type'), type: 'select', options: ACC_TYPES.map(x => [x, t('a_' + x)]) },
     { k: 'cur', label: t('currency'), type: 'select', options: curOpts() }, { k: 'opening', label: t('opening'), type: 'number' }, { k: 'note', label: t('note'), type: 'textarea', full: 1 }],
-  Object.assign({ type: 'cash', cur: 'TRY' }, a), v => { upsert('accounts', Object.assign({}, a, v)); m.close(); rerender(); });
+  Object.assign({ type: 'cash', cur: BASE }, a), v => { upsert('accounts', Object.assign({}, a, v)); m.close(); rerender(); });
   m = modal(a.id ? a.name : t('add') + ' — ' + t('account'), [f, a.id ? h('div', { class: 'row' }, h('span', { class: 'grow' }),
     h('button', { class: 'danger', onclick: () => del('accounts', a, m.close, r => db.moves.some(x => x.accountId === r.id) || db.bills.some(b => b.accountId === r.id)) }, t('del'))) : null]);
 }
@@ -651,8 +662,8 @@ function partyOptions(kind) {
 export function moveForm(mv) {
   const rec = Object.assign({ date: today(), dir: 'in', kind: 'other' }, mv);
   if (!rec.accountId && db.accounts[0]) rec.accountId = db.accounts[0].id;
-  const accCur = id => (byId('accounts', id) || {}).cur || 'TRY';
-  if (!rec.rate) rec.rate = rateOn(accCur(rec.accountId), rec.date) || 1;
+  const accCur = id => (byId('accounts', id) || {}).cur || BASE;
+  if (!rec.rate) rec.rate = rateOn(accCur(rec.accountId), rec.date) || '';
   const contractOpts = cid => [['', t('none')], ...db.contracts.filter(k => k.customerId === cid).sort((a, b) => a.date < b.date ? 1 : -1)
     .map(k => [k.id, k.no + ' · ' + fdate(k.date) + ' · ' + money(C.contractTotal(k), k.cur)])];
   const setOpts = (sel, list, val) => sel.replaceChildren(...list.map(([v, l]) => h('option', { value: v, selected: v === val }, l)));
@@ -670,7 +681,8 @@ export function moveForm(mv) {
     { k: 'note', label: t('description'), type: 'textarea', full: 1 }];
   const f = form(fields, rec, v => {
     if (!db.accounts.length) { toast(t('account') + ': ' + t('required'), true); return; }
-    const out = Object.assign({}, mv, v, { rate: v.rate || rateOn(accCur(v.accountId), v.date) || 1 });
+    const rate = needRate(accCur(v.accountId), v.rate, v.date); if (!rate) return;
+    const out = Object.assign({}, mv, v, { rate });
     if (out.kind === 'receipt' && out.contractId) { const k = byId('contracts', out.contractId); if (k && k.customerId !== out.partyId) out.contractId = ''; }
     upsert('moves', out); toast(t('saved')); m.close(); rerender();
   });
@@ -689,12 +701,12 @@ function transferForm(existing) {
   rec, v => {
     if (v.from === v.to) { toast(t('toAccount') + ' ✕', true); return; }
     const a = byId('accounts', v.from), b = byId('accounts', v.to);
-    const ra = rateOn(a.cur, v.date) || 1, rb = rateOn(b.cur, v.date) || 1;
-    const amountIn = v.amountIn || (a.cur === b.cur ? v.amount : +(v.amount * ra / rb).toFixed(2));
+    const ra = needRate(a.cur, 0, v.date), rb = needRate(b.cur, 0, v.date); if (!ra || !rb) return;
+    const amountIn = v.amountIn || (a.cur === b.cur ? v.amount : +(v.amount / ra * rb).toFixed(2));
     const tid = existing && existing.transferId || uid();
     db.moves = db.moves.filter(x => x.transferId !== tid);
     db.moves.push({ id: uid(), date: v.date, accountId: a.id, dir: 'out', amount: v.amount, rate: ra, kind: 'transfer', transferId: tid, note: v.note });
-    db.moves.push({ id: uid(), date: v.date, accountId: b.id, dir: 'in', amount: amountIn, rate: v.amount * ra / amountIn, kind: 'transfer', transferId: tid, note: v.note });
+    db.moves.push({ id: uid(), date: v.date, accountId: b.id, dir: 'in', amount: amountIn, rate: amountIn / (v.amount / ra), kind: 'transfer', transferId: tid, note: v.note });
     save(); m.close(); rerender();
   });
   m = modal(t('transfer'), [f, pair.length ? h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { class: 'danger', onclick: () => {
@@ -723,7 +735,7 @@ function importStatement() {
       let amt = map.amount ? parseAmount(r[map.amount]) : parseAmount(r[map.credit]) - parseAmount(r[map.debit]);
       if (!amt) { s++; continue; }
       const note = String(map.desc ? r[map.desc] : '').trim();
-      const mv = { id: uid(), date, accountId: acc.id, dir: amt > 0 ? 'in' : 'out', amount: Math.abs(amt), rate: rateOn(acc.cur, date) || 1, kind: 'unassigned', note, imported: true };
+      const mv = { id: uid(), date, accountId: acc.id, dir: amt > 0 ? 'in' : 'out', amount: Math.abs(amt), rate: rateOn(acc.cur, date) || 0, kind: 'unassigned', note, imported: true };
       const key = mv.date + '|' + mv.dir + '|' + mv.amount.toFixed(2) + '|' + note;
       if (seen.has(key)) { s++; continue; }
       seen.add(key); db.moves.push(mv); added.push(mv); n++;
@@ -737,13 +749,13 @@ function importStatement() {
 function liquidity() {
   const days = []; for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
   const rows = days.map(d => {
-    const ins = sum(db.moves.filter(m => m.date === d && m.dir === 'in' && m.kind !== 'transfer'), C.tryOf);
-    const outs = sum(db.moves.filter(m => m.date === d && m.dir === 'out' && m.kind !== 'transfer'), C.tryOf);
-    return { d, ins, outs, bal: sum(db.accounts, a => C.accountTRY(a, d)) };
+    const ins = sum(db.moves.filter(m => m.date === d && m.dir === 'in' && m.kind !== 'transfer'), C.baseOf);
+    const outs = sum(db.moves.filter(m => m.date === d && m.dir === 'out' && m.kind !== 'transfer'), C.baseOf);
+    return { d, ins, outs, bal: sum(db.accounts, a => C.accountBase(a, d)) };
   }).reverse();
   return table([{ label: t('date'), get: r => fdate(r.d), nosort: 1 }, { label: t('inflow'), num: 1, get: r => money(r.ins), nosort: 1 },
     { label: t('outflow'), num: 1, get: r => money(r.outs), nosort: 1 }, { label: t('netFlow'), num: 1, get: r => h('span', { class: r.ins - r.outs >= 0 ? 'pos' : 'neg' }, money(r.ins - r.outs)), nosort: 1 },
-    { label: t('balance') + ' ' + t('inTRY'), num: 1, get: r => h('strong', null, money(r.bal)), nosort: 1 }], rows);
+    { label: t('balance') + ' ' + t('inBase'), num: 1, get: r => h('strong', null, money(r.bal)), nosort: 1 }], rows);
 }
 function rulesView() {
   const kinds = ['receipt', 'supplier', 'investor', 'expense', 'capital', 'other'];
@@ -779,7 +791,7 @@ export function reports() {
       row(t('netProfit'), p.net, 'total'), row(t('investorShareExp'), -p.investors), row(t('companyNet'), p.company, 'total')));
   } else if (rState.tab === 'bs') {
     const d = rState.to;
-    const cashB = sum(db.accounts, a => C.accountTRY(a, d));
+    const cashB = sum(db.accounts, a => C.accountBase(a, d));
     const recv = sum(db.customers, c => C.customerBalance(c));
     const carsB = sum(db.cars.filter(c => !c.saleDate || c.saleDate > d), c => C.bookValue(c, d));
     const pay = sum(db.suppliers, s => C.supplierBalance(s));
@@ -807,12 +819,12 @@ export function reports() {
         [{ m: { date: rState.from, kind: 'other', note: t('opening'), amount: 0 }, b: open }, ...list]));
     }
   } else if (rState.tab === 'cf') {
-    const months = []; let m = rState.from.slice(0, 7); while (m <= rState.to.slice(0, 7)) { months.push(m); const d = new Date(m + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1); m = d.toISOString().slice(0, 7); }
+    const months = C.monthsBetween(rState.from, rState.to);
     const rows = months.map(mm => {
       const [a, b] = C.monthRange(mm);
       const ms = db.moves.filter(x => x.date >= a && x.date <= b && x.kind !== 'transfer');
-      const by = k => sum(ms.filter(x => x.kind === k), x => C.conv(C.tryOf(x), x.date, D) * (x.dir === 'in' ? 1 : -1));
-      const inflow = sum(ms.filter(x => x.dir === 'in'), x => C.conv(C.tryOf(x), x.date, D)), outflow = sum(ms.filter(x => x.dir === 'out'), x => C.conv(C.tryOf(x), x.date, D));
+      const by = k => sum(ms.filter(x => x.kind === k), x => C.conv(C.baseOf(x), x.date, D) * (x.dir === 'in' ? 1 : -1));
+      const inflow = sum(ms.filter(x => x.dir === 'in'), x => C.conv(C.baseOf(x), x.date, D)), outflow = sum(ms.filter(x => x.dir === 'out'), x => C.conv(C.baseOf(x), x.date, D));
       return { mm, receipt: by('receipt'), supplier: by('supplier'), expense: by('expense'), investor: by('investor'), other: by('other') + by('capital') + by('unassigned'), inflow, outflow };
     });
     content = table([{ label: t('month'), get: r => monthName(r.mm), nosort: 1 },
@@ -821,7 +833,7 @@ export function reports() {
   } else {
     const rows = db.cars.map(c => {
       const bs = db.bills.filter(b => b.carId === c.id && b.date >= rState.from && b.date <= rState.to);
-      const o = { c, total: 0 }; for (const b of bs) { const v = C.conv(C.tryOf(b), b.date, D); o[b.category] = (o[b.category] || 0) + v; o.total += v; }
+      const o = { c, total: 0 }; for (const b of bs) { const v = C.conv(C.baseOf(b), b.date, D); o[b.category] = (o[b.category] || 0) + v; o.total += v; }
       return o;
     });
     const cats = ['maintenance', 'insurance', 'fuel', 'hgs', 'cleaning', 'tax', 'other'];
@@ -834,28 +846,39 @@ export function reports() {
     h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) => h('button', { role: 'tab', 'aria-selected': rState.tab === k, class: rState.tab === k ? 'on' : '', onclick: () => { rState.tab = k; rerender(); } }, l))),
     card(null, h('div', { class: 'row no-print' }, rState.tab === 'bs' ? h('label', null, t('asOf'), h('input', { type: 'date', value: rState.to, onchange: e => { rState.to = e.target.value; rerender(); } })) : periodPicker(rState, rerender)),
       printable(h('div', null, h('div', { class: 'st-head' }, h('div', null, h('h2', null, db.settings.company), h('div', null, tabs.find(x => x[0] === rState.tab)[1])),
-        h('div', null, rState.tab === 'bs' ? t('asOf') + ' ' + fdate(rState.to) : fdate(rState.from) + ' – ' + fdate(rState.to), D === 'USD' ? h('div', { class: 'muted' }, t('usdNote')) : null)), content))));
+        h('div', null, rState.tab === 'bs' ? t('asOf') + ' ' + fdate(rState.to) : fdate(rState.from) + ' – ' + fdate(rState.to), D !== BASE ? h('div', { class: 'muted' }, t('usdNote')) : null)), content))));
 }
 function prevDay(d) { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); }
 
 // =====================================================================
-// Exchange rates
+// Exchange rates (dollar is the main currency)
 // =====================================================================
 export function rates() {
-  const ds = Object.keys(db.rates).sort().reverse().slice(0, 90);
-  const d = h('input', { type: 'date', value: today() }), u = h('input', { type: 'number', step: 'any', placeholder: 'USD' }), e = h('input', { type: 'number', step: 'any', placeholder: 'EUR' });
+  const ds = Object.keys(db.rates).sort().reverse().slice(0, 120);
+  const d = h('input', { type: 'date', value: today() });
+  const tr = h('input', { type: 'number', step: 'any', placeholder: '42.50' }), eu = h('input', { type: 'number', step: 'any', placeholder: '0.86' });
+  const last = ds[0] ? db.rates[ds[0]] : null;
   return h('div', { class: 'stack' },
     toolbar(h('h1', null, t('nav_rates')), h('span', { class: 'grow' }),
       h('button', { class: 'primary', onclick: async (ev) => { ev.target.disabled = true; try { const n = await fetchRates(); toast(t('ratesUpdated', { n })); } catch (err) { toast(t('ratesFailed'), true); } rerender(); } }, '↻ ' + t('updateRates'))),
+    last ? h('div', { class: 'kpis' },
+      h('div', { class: 'kpi' }, h('span', null, '1 $ = ₺'), h('strong', null, num(last.TRY || 0)), h('small', null, fdate(ds[0]))),
+      h('div', { class: 'kpi' }, h('span', null, '1 $ = €'), h('strong', null, (last.EUR || 0).toFixed(4)), h('small', null, fdate(ds[0]))),
+      h('div', { class: 'kpi' }, h('span', null, '1 € = ₺'), h('strong', null, num(last.EUR ? last.TRY / last.EUR : 0)), h('small', null, fdate(ds[0])))) : null,
     card(null, h('p', { class: 'muted' }, t('ratesHelp')),
-      h('div', { class: 'row' }, h('strong', null, t('addRate') + ':'), h('label', null, t('date'), d), h('label', null, '$ → ₺', u), h('label', null, '€ → ₺', e),
-        h('button', { onclick: () => { if (u.value) setRate(d.value, 'USD', u.value); if (e.value) setRate(d.value, 'EUR', e.value); if (u.value || e.value) { db.rates[d.value].manual = true; save(); toast(t('saved')); rerender(); } } }, t('save')))),
-    card(null, table([{ label: t('date'), get: x => fdate(x), sort: x => x }, { label: '$ USD → ₺', num: 1, get: x => num(db.rates[x].USD || 0) }, { label: '€ EUR → ₺', num: 1, get: x => num(db.rates[x].EUR || 0) },
+      h('div', { class: 'row' }, h('strong', null, t('addRate') + ':'), h('label', null, t('date'), d), h('label', null, '1 $ = ₺', tr), h('label', null, '1 $ = €', eu),
+        h('button', { onclick: () => {
+          const v = {}; if (+tr.value) v.TRY = +tr.value; if (+eu.value) v.EUR = +eu.value;
+          if (!Object.keys(v).length) return;
+          setRate(d.value, v); toast(t('saved')); rerender();
+        } }, t('save')))),
+    card(null, table([{ label: t('date'), get: x => fdate(x), sort: x => x }, { label: '1 $ = ₺', num: 1, get: x => num(db.rates[x].TRY || 0) },
+      { label: '1 $ = €', num: 1, get: x => (db.rates[x].EUR || 0).toFixed(4) }, { label: '1 € = ₺', num: 1, get: x => num(db.rates[x].EUR ? db.rates[x].TRY / db.rates[x].EUR : 0) },
       { label: '', get: x => db.rates[x].manual ? badge('TCMB / ✍', 'info') : '' }], ds)));
 }
 
 // =====================================================================
-// Settings
+// Settings: company, cloud storage, backup
 // =====================================================================
 export function settings() {
   const f = form([{ k: 'company', label: t('company'), req: 1 }, { k: 'startDate', label: t('startDateSetting'), type: 'date', req: 1 }],
@@ -864,14 +887,36 @@ export function settings() {
     const file = fileIn.files[0]; if (!file) return;
     try { const data = JSON.parse(await file.text()); if (!confirm(t('confirmRestore'))) return; replaceAll(data); toast(t('saved')); rerender(); } catch (e) { toast(e.message, true); }
   } });
+  const cfg = cloudConfig() || { url: '', key: '' };
+  let cloud;
+  if (sync.mode === 'cloud' && sync.user) {
+    cloud = h('div', null,
+      h('p', null, badge(t('s_' + sync.state), sync.state === 'synced' ? 'ok' : sync.state === 'error' ? 'bad' : 'info'), ' ', t('connectedAs') + ': ', h('strong', { dir: 'ltr' }, sync.user.email)),
+      sync.error ? h('p', { class: 'warn' }, sync.error) : null,
+      h('div', { class: 'row' },
+        localStorage.getItem('dakik.local') ? h('button', { onclick: () => { if (!confirm(t('confirmUpload'))) return; toast(t('uploaded', { n: uploadLocal() })); rerender(); } }, '☁ ' + t('uploadLocal')) : null,
+        h('button', { onclick: () => {
+          const p = prompt(t('newPassword')); if (!p) return;
+          updatePassword(p).then(() => toast(t('saved')), e => toast(e.message, true));
+        } }, t('setPassword')),
+        h('span', { class: 'grow' }),
+        h('button', { onclick: async () => { await signOut(); location.reload(); } }, t('signOut'))));
+  } else {
+    const fc = form([{ k: 'url', label: t('cloudUrl'), req: 1 }, { k: 'key', label: t('cloudKey'), type: 'textarea', req: 1, full: 1 }], cfg,
+      v => { setCloudConfig({ url: v.url.replace(/\/+$/, ''), key: v.key.replace(/\s+/g, '') }); location.reload(); }, { submitLabel: t('connect') });
+    cloud = h('div', null, h('p', null, t('cloudHelp') + ' '), h('p', null, h('a', { href: 'https://github.com/ibraheemkhillah-wq/dakik/blob/main/docs/CLOUD-SETUP.md', target: '_blank', rel: 'noopener' }, 'CLOUD-SETUP.md ↗')), fc);
+  }
   return h('div', { class: 'stack' },
     toolbar(h('h1', null, t('nav_settings'))),
-    card(t('nav_settings'), f),
-    card(t('backup'), h('p', { class: 'muted' }, t('storageNote')), h('div', { class: 'row' },
+    card(t('nav_settings'), h('p', null, badge(t('mainCurrency'), 'info')), f),
+    card('☁ ' + t('cloudTitle'), cloud,
+      sync.mode === 'cloud' && localStorage.getItem('dakik.cloud') ? h('div', { class: 'row' }, h('button', { class: 'small ghost', onclick: () => { setCloudConfig(null); location.reload(); } }, t('disconnect'))) : null),
+    card(t('backup'), h('p', { class: 'muted' }, sync.mode === 'cloud' ? '' : t('storageNote')), h('div', { class: 'row' },
       h('button', { class: 'primary', onclick: () => download('dakik-backup-' + today() + '.json', JSON.stringify(db, null, 1)) }, '⬇ ' + t('exportData')),
       h('button', { onclick: () => fileIn.click() }, '⬆ ' + t('importData')), fileIn,
       h('button', { onclick: () => { if (confirm(t('confirmDemo'))) { loadDemo(); toast(t('demoLoaded')); rerender(); } } }, t('loadDemo')),
       h('span', { class: 'grow' }),
       h('button', { class: 'danger', onclick: () => { if (confirm(t('confirmReset'))) { reset(); rerender(); } } }, t('resetData')))),
-    card(t('eganice'), h('p', null, t('eganiceNote'))));
+    card(t('eganice'), h('p', null, t('eganiceNote'))),
+    card(t('brandGuide'), h('a', { class: 'btn', href: 'brand.html', target: '_blank' }, t('brandGuide') + ' ↗')));
 }

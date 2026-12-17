@@ -20,9 +20,9 @@ const nf = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFra
 const nf0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export const num = v => nf.format(Number(v) || 0);
 export const num0 = v => nf0.format(Number(v) || 0);
-export const money = (v, cur = 'TRY', round) => {
+export const money = (v, cur = 'USD', round) => {
   const s = (round ? num0 : num)(Math.abs(v)); const neg = v < -0.004 ? '-' : '';
-  return neg + SYM[cur] + ' ' + s;
+  return '\u2066' + neg + SYM[cur] + ' ' + s + '\u2069';
 };
 export const pct = v => (Number(v) * 100).toFixed(1) + '%';
 export function fdate(d) {

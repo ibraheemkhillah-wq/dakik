@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" role="img" aria-label="دقيق Dakik">
+  <style>.ar{font:700 44px 'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif}.la{font:600 15px 'IBM Plex Sans Arabic','Segoe UI',sans-serif;letter-spacing:6px}</style>
+  <g transform="translate(8 12) scale(1.125)">
+    <rect width="64" height="64" rx="16" fill="#FFFFFF" fill-opacity=".08" stroke="#FFFFFF" stroke-opacity=".25"/>
+    <path d="M20 15h11a17 17 0 0 1 0 34H20z" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+    <circle cx="30" cy="32" r="5" fill="#F4B23E"/>
+  </g>
+  <text x="100" y="56" class="ar" fill="#FFFFFF">دقيق</text>
+  <text x="102" y="82" class="la" fill="#5FD4C2">DAKIK</text>
+</svg>
