@@ -7,7 +7,7 @@ import { CLOUD_DEFAULT } from './config.js';
 import { seedAccounting } from './coa.js';
 
 const COLLECTIONS = ['accounts', 'customers', 'suppliers', 'investors', 'cars', 'contracts', 'bills', 'moves', 'rules',
-  'coa', 'taxes', 'terms', 'entries', 'invoices', 'assets', 'loans', 'budgets', 'analytic', 'audit'];
+  'coa', 'taxes', 'terms', 'entries', 'invoices', 'assets', 'loans', 'budgets', 'analytic', 'audit', 'checks', 'recurring', 'batches'];
 export const BASE = 'USD';
 export const CURS = ['USD', 'TRY', 'EUR'];
 export const SYM = { TRY: '₺', USD: '$', EUR: '€' };
@@ -59,7 +59,7 @@ export function remove(coll, id) {
 }
 
 // Audit trail: who changed what and when (kept with the company data, never edited).
-const AUDITED = new Set(['contracts', 'bills', 'moves', 'invoices', 'entries', 'cars', 'assets', 'loans', 'coa', 'taxes', 'accounts', 'customers', 'suppliers', 'investors', 'settings']);
+const AUDITED = new Set(['checks', 'recurring', 'batches', 'contracts', 'bills', 'moves', 'invoices', 'entries', 'cars', 'assets', 'loans', 'coa', 'taxes', 'accounts', 'customers', 'suppliers', 'investors', 'settings']);
 export function logAudit(coll, act, before, after) {
   if (!AUDITED.has(coll)) return;
   const ch = {};
@@ -381,5 +381,20 @@ export function loadDemo() {
   for (const b of d.bills) if (b.accountId) d.moves.push({ id: id(), date: b.date, accountId: b.accountId, dir: 'out', amount: b.amount, rate: b.rate, kind: b.supplierId ? 'supplier' : 'expense', partyId: b.supplierId || '', billId: b.id, note: b.note });
   d.moves.push({ id: id(), date: iso(now), accountId: bank.id, dir: 'in', amount: 18500, rate: R('TRY', iso(now)), kind: 'unassigned', note: 'FAST GELEN GLOBAL TOURS LTD', imported: true });
   d.rules.push({ id: id(), keyword: 'SHELL', kind: 'supplier', partyId: s3.id });
+  // cheques and notes in different stages
+  if (iso(now) >= '2026-12-01') {
+    const later = k => { const x = new Date(now); x.setDate(x.getDate() + k); return iso(x); };
+    const chq = (o, log = []) => { const c = Object.assign({ id: id(), form: 'cek', cur: 'TRY', bank: 'Kuveyt Türk' }, o, { log }); c.rate = R(c.cur, c.date); d.checks.push(c); return c; };
+    const collect = (c, date, acc, dir) => { const m = { id: id(), date, accountId: acc.id, dir, amount: c.amount, rate: R(acc.cur, date), kind: 'other', glAccount: dir === 'in' ? 'a101_02' : 'a103', checkId: c.id, note: 'Çek ' + c.no }; d.moves.push(m); return m.id; };
+    const c1 = chq({ type: 'in', no: 'KT-100231', partyId: custs[5].id, amount: 45000, date: '2026-09-15', due: '2026-10-15', bank: 'Garanti BBVA', branch: 'Kadıköy' });
+    c1.log = [{ date: '2026-10-10', act: 'deposit', accountId: bank.id }, { date: '2026-10-15', act: 'collect', accountId: bank.id, moveId: collect(c1, '2026-10-15', bank, 'in') }];
+    chq({ type: 'in', no: 'ZB-552190', partyId: custs[0].id, amount: 32000, date: '2026-11-20', due: later(20), bank: 'Ziraat Bankası' });
+    chq({ type: 'in', form: 'senet', no: 'S-0045', partyId: custs[3].id, amount: 1500, cur: 'USD', date: '2026-11-01', due: later(45), bank: '' });
+    chq({ type: 'in', no: 'IS-778812', partyId: custs[2].id, amount: 18000, date: '2026-10-01', due: '2026-11-05', bank: 'İş Bankası' }, [{ date: '2026-10-20', act: 'endorse', to: s1.id }]);
+    chq({ type: 'in', no: 'GB-330011', partyId: custs[1].id, amount: 12000, date: '2026-10-05', due: '2026-11-01', bank: 'Garanti BBVA', drawer: 'Ahmet Öz' }, [{ date: '2026-11-02', act: 'bounce' }]);
+    chq({ type: 'out', no: 'KT-900120', partyId: s2.id, amount: 25200, date: '2026-11-25', due: later(10) });
+    const c7 = chq({ type: 'out', no: 'KT-900101', partyId: s1.id, amount: 40000, date: '2026-10-25', due: '2026-11-25' });
+    c7.log = [{ date: '2026-11-25', act: 'pay', accountId: bank.id, moveId: collect(c7, '2026-11-25', bank, 'out') }];
+  }
   replaceAll(d);
 }

@@ -302,6 +302,7 @@ function customerEdit(c) {
     h('button', { class: 'danger', onclick: () => del('customers', c, m.close, r => db.contracts.some(k => k.customerId === r.id) || db.moves.some(x => x.partyId === r.id)) }, t('del'))) : null]);
 }
 // Simple, non-accounting statement for the customer (R-26).
+const chqText = l => t(l.form === 'senet' ? 'q_senet' : 'q_cek') + ' ' + l.no + ' · ' + t({ receive: 'q_receive', issue: 'q_issue', endorse: 'q_endorse', bounce: 'q_bounce', ret: 'q_ret', cancel: 'q_cancel' }[l.act] || 'q_receive');
 function customerStatement(c) {
   const items = [];
   if (+c.opening) items.push({ date: db.settings.startDate, text: t('opening'), plus: cv(+c.opening, db.settings.startDate), minus: 0 });
@@ -310,6 +311,7 @@ function customerStatement(c) {
     items.push({ date: k.date, text: t('rentalFor', { car: car ? '\u2066' + car.plate + '\u2069' : '', from: fdate(k.date), to: fdate(k.end) }) + (k.cur !== disp() ? ` (${money(C.contractTotal(k), k.cur)})` : ''), plus: cv(C.contractBase(k), k.date), minus: 0 });
   }
   for (const m of db.moves.filter(m => m.kind === 'receipt' && m.partyId === c.id)) items.push({ date: m.date, text: t('paymentThanks'), plus: 0, minus: cv(C.baseOf(m), m.date) * (m.dir === 'in' ? 1 : -1) });
+  for (const l of C.chequeLines()) if (l.p === 'cu:' + c.id) items.push({ date: l.date, text: chqText(l), plus: l.v > 0 ? cv(l.v, l.date) : 0, minus: l.v < 0 ? cv(-l.v, l.date) : 0 });
   items.sort((a, b) => a.date < b.date ? -1 : 1);
   let bal = 0; for (const i of items) { bal += i.plus - i.minus; i.bal = bal; }
   return printable(h('div', { class: 'statement' },
@@ -540,6 +542,7 @@ function supplierView(s) {
   if (+s.opening) items.push({ date: db.settings.startDate, text: t('opening'), cr: +s.opening, dr: 0 });
   for (const b of db.bills.filter(b => b.supplierId === s.id)) items.push({ date: b.date, text: t('c_' + b.category) + (b.carId ? ' · ' + carName(b.carId) : '') + (b.note ? ' · ' + b.note : ''), cr: C.baseOf(b), dr: 0 });
   for (const m of db.moves.filter(m => m.kind === 'supplier' && m.partyId === s.id)) items.push({ date: m.date, text: t('k_supplier') + ' · ' + name('accounts', m.accountId), cr: 0, dr: C.baseOf(m) * (m.dir === 'out' ? 1 : -1) });
+  for (const l of C.chequeLines()) if (l.p === 'su:' + s.id) items.push({ date: l.date, text: chqText(l), cr: l.v < 0 ? -l.v : 0, dr: l.v > 0 ? l.v : 0 });
   items.sort((a, b) => a.date < b.date ? -1 : 1);
   let bal = 0; for (const i of items) { bal += i.cr - i.dr; i.bal = bal; }
   const m = modal(s.name, [h('div', { class: 'row no-print' },
@@ -691,6 +694,7 @@ function partyOptions(kind) {
   return [['', t('none')]];
 }
 export function moveForm(mv) {
+  if (mv.checkId) { toast(t('q_movedByCheque')); location.hash = '#checks/' + mv.checkId; return; }
   const rec = Object.assign({ date: today(), dir: 'in', kind: 'other' }, mv);
   if (!rec.accountId && db.accounts[0]) rec.accountId = db.accounts[0].id;
   const accCur = id => (byId('accounts', id) || {}).cur || BASE;

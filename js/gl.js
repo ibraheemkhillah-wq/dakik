@@ -55,6 +55,7 @@ export function journals() {
     { code: 'SAL', type: 'sale', names: ['المبيعات', 'Satışlar', 'Sales'] },
     { code: 'PUR', type: 'purchase', names: ['المشتريات', 'Alışlar', 'Purchases'] },
     ...db.accounts.map(a => ({ code: moneyJournal(a.id), type: a.type === 'bank' ? 'bank' : a.type === 'card' ? 'card' : 'cash', name: a.name, accountId: a.id })),
+    { code: 'CHQ', type: 'general', names: ['الشيكات والسندات', 'Çek ve senetler', 'Cheques & notes'] },
     { code: 'MISC', type: 'general', names: ['قيود متنوعة', 'Muhtelif', 'Miscellaneous'] },
     { code: 'DEF', type: 'general', names: ['التأجيلات', 'Tahakkuklar', 'Deferrals'] },
     { code: 'AST', type: 'general', names: ['الأصول والإهلاك', 'Varlıklar ve amortisman', 'Assets & depreciation'] },
@@ -226,7 +227,28 @@ function genEntry(e) {
     (e.lines || []).map(l => L(l.acc, div(n(l.dr) - n(l.cr), r), { p: l.p || '', car: l.car || '', an: l.an || '', lb: l.lb || '', cur, ac: n(l.dr) - n(l.cr) })), { kind: e.kind || '' })];
 }
 
-const GEN = { contracts: genContract, bills: genBill, invoices: genInvoice, moves: genMove, cars: genCar, assets: genAsset, loans: genLoan, entries: genEntry };
+// Cheques and notes: the events that move the paper between accounts (collect / pay are money moves).
+function genCheck(c) {
+  const v = C.chequeBase(c), cur = c.cur || BASE, o = { cur, lb: (c.form === 'senet' ? 'Senet ' : 'Çek ') + (c.no || '') };
+  const party = c.partyId ? (c.type === 'out' ? 'su:' : 'cu:') + c.partyId : '';
+  const out = [];
+  C.chequeEvents(c).forEach((e, i) => {
+    const hold = R(C.chequeHold(c, i - 1)), now = R(C.chequeHold(c, i));
+    const x = (lines) => out.push(E('q:' + c.id + ':' + i, e.date, 'CHQ', c.no || '', 'checks', c.id, lines, { p: party }));
+    const P = (acc, sg, p) => L(acc, sg * v, Object.assign({ p, ac: sg * n(c.amount) }, o));
+    switch (e.act) {
+      case 'receive': x([P(now, 1), P(party ? R('receivable') : R('suspense'), -1, party)]); break;
+      case 'deposit': x([P(now, 1), P(hold, -1)]); break;
+      case 'endorse': x([P(R('payable'), 1, 'su:' + e.to), P(hold, -1)]); break;
+      case 'bounce': case 'ret': x([P(party ? R('receivable') : R('suspense'), 1, party), P(hold, -1)]); break;
+      case 'issue': x([P(party ? R('payable') : R('suspense'), 1, party), P(now, -1)]); break;
+      case 'cancel': x([P(hold, 1), P(party ? R('payable') : R('suspense'), -1, party)]); break;
+    }
+  });
+  return out;
+}
+
+const GEN = { checks: genCheck, contracts: genContract, bills: genBill, invoices: genInvoice, moves: genMove, cars: genCar, assets: genAsset, loans: genLoan, entries: genEntry };
 export const docEntries = (coll, rec) => rec && GEN[coll] ? GEN[coll](rec) : [];
 
 // Every journal entry, oldest first.

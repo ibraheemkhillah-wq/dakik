@@ -274,6 +274,7 @@ export function investorBalance(inv, to) {
 // Dollar value a payment settles on its partner balance: at the linked document's rate when paid
 // in the document's currency (the difference is a realised exchange gain or loss).
 export function linkedDoc(m) {
+  if (m.checkId) return get('checks', m.checkId);
   if (m.contractId) return get('contracts', m.contractId);
   if (m.invoiceId) return get('invoices', m.invoiceId);
   if (m.billId) return get('bills', m.billId);
@@ -282,6 +283,7 @@ export function linkedDoc(m) {
 }
 export function settleBase(m) {
   const doc = linkedDoc(m);
+  if (m.checkId && doc) return chequeBase(doc);   // a cheque is settled at the value it was booked at
   if (doc && (doc.cur || BASE) === moneyCur(m)) { const r = rateOf(doc); if (r) return div(n(m.amount), r); }
   return baseOf(m);
 }
@@ -291,11 +293,48 @@ export const fxRealised = m => (baseOf(m) - settleBase(m)) * (m.dir === 'in' ? 1
 // Net effect of posted journal entries on a partner (debit − credit, dollars), e.g. write-offs.
 export function partnerAdj(key, to, docId) {
   let s = 0;
+  for (const l of chequeLines()) if (l.p === key && (!to || l.date <= to) && (!docId || l.docId === docId)) s += l.v;
   for (const e of db.entries) if (e.state === 'posted' && (!to || e.date <= to) && (!docId || e.docId === docId)) {
     const r = rateOf(e);
     for (const l of e.lines || []) if (l.p === key) s += div(n(l.dr) - n(l.cr), r);
   }
   return s;
+}
+
+// ---------- cheques and notes (çek / senet) ----------
+// A cheque document keeps its own currency and rate; its life is the list of events in `log`.
+// Received (type 'in'): receive → [deposit] → collect | endorse | bounce | return.
+// Issued (type 'out'): issue → pay | cancel. Collect and pay are real money moves (m.checkId).
+export const chequeBase = c => div(n(c.amount), rateOf(c));
+export const chequeEvents = c => [{ date: c.date, act: c.type === 'out' ? 'issue' : 'receive' }, ...(c.log || [])];
+export function chequeState(c) {
+  const ev = chequeEvents(c), last = ev[ev.length - 1];
+  const st = { receive: 'portfolio', issue: 'issued', deposit: 'deposited', collect: 'collected', endorse: 'endorsed', bounce: 'bounced', ret: 'returned', pay: 'paid', cancel: 'cancelled' }[last.act];
+  const open = ['portfolio', 'deposited', 'issued'].includes(st);
+  return { st, open, last, ev };
+}
+// Where the cheque sits in the books after each event (account role).
+export function chequeHold(c, upto = Infinity) {
+  let hold = c.type === 'out' ? (c.form === 'senet' ? 'noteOut' : 'chqOut') : (c.form === 'senet' ? 'noteIn' : 'chqIn');
+  chequeEvents(c).forEach((e, i) => { if (i <= upto && e.act === 'deposit') hold = 'chqBank'; });
+  return hold;
+}
+// Partner effects of the cheque events that are not money moves (dollars, debit − credit on the partner).
+export function chequeLines() {
+  return memo('chqLines', () => {
+    const out = [];
+    for (const c of db.checks) {
+      if (!c.partyId) continue;
+      const v = chequeBase(c), own = (c.type === 'out' ? 'su:' : 'cu:') + c.partyId;
+      const add = (e, p, docId, sv) => out.push({ date: e.date, p, docId: docId || '', v: sv, act: e.act, form: c.form || 'cek', no: c.no || '', chq: c.id });
+      for (const e of chequeEvents(c)) {
+        if (e.act === 'receive' || e.act === 'cancel') add(e, own, c.docId, -v);
+        else if (e.act === 'bounce' || e.act === 'ret' || e.act === 'issue') add(e, own, c.docId, v);
+        else if (e.act === 'endorse' && e.to) add(e, 'su:' + e.to, e.docId, v);
+      }
+    }
+    return out;
+  });
 }
 
 const receiptsOf = cuId => db.moves.filter(m => m.kind === 'receipt' && m.partyId === cuId);

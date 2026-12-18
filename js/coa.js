@@ -14,9 +14,13 @@ export const ACC_TYPES = {
 
 // [code, ar, tr, en, type, role, reconcile]
 const ACCOUNTS = [
+  ['101.01', 'شيكات مستلمة (في المحفظة)', 'Alınan çekler (portföy)', 'Cheques received (portfolio)', 'asset_current', 'chqIn'],
+  ['101.02', 'شيكات مودعة للتحصيل', 'Tahsile verilen çekler', 'Cheques deposited for collection', 'asset_current', 'chqBank'],
+  ['103', 'شيكات صادرة وأوامر دفع (-)', 'Verilen çekler ve ödeme emirleri (-)', 'Cheques issued & payment orders (-)', 'asset_current', 'chqOut'],
   ['108.01', 'تحويلات داخلية بين الصناديق والبنوك', 'Hesaplar arası virman', 'Liquidity transfer', 'asset_current', 'transfer'],
   ['108.99', 'حساب معلّق للبنك (حركات غير مصنّفة)', 'Banka askı hesabı', 'Bank suspense account', 'asset_current', 'suspense'],
   ['120', 'ذمم العملاء', 'Alıcılar', 'Accounts receivable', 'asset_receivable', 'receivable', 1],
+  ['121', 'سندات قبض (Senet)', 'Alacak senetleri', 'Notes receivable', 'asset_current', 'noteIn'],
   ['136', 'ذمم مدينة أخرى', 'Diğer çeşitli alacaklar', 'Other receivables', 'asset_current', 'otherRec', 1],
   ['180', 'مصاريف مدفوعة مقدماً', 'Gelecek aylara ait giderler', 'Prepaid expenses', 'asset_prepayments', 'prepaid'],
   ['190', 'ضريبة قيمة مضافة مرحّلة', 'Devreden KDV', 'VAT carried forward', 'asset_current', 'vatCarry'],
@@ -27,6 +31,7 @@ const ACCOUNTS = [
   ['257', 'مجمّع الإهلاك (-)', 'Birikmiş amortismanlar (-)', 'Accumulated depreciation (-)', 'asset_fixed', 'accDepr'],
   ['300', 'قروض بنكية قصيرة الأجل', 'Banka kredileri (KV)', 'Short-term bank loans', 'liability_current', 'loanShort'],
   ['320', 'ذمم الموردين', 'Satıcılar', 'Accounts payable', 'liability_payable', 'payable', 1],
+  ['321', 'سندات دفع (Senet)', 'Borç senetleri', 'Notes payable', 'liability_current', 'noteOut'],
   ['329', 'دائنون آخرون (مصاريف مباشرة)', 'Diğer ticari borçlar', 'Other trade payables', 'liability_payable', 'directPay', 1],
   ['331', 'مستحقات المستثمرين', 'Ortaklara borçlar (yatırımcılar)', 'Due to investors', 'liability_payable', 'investor', 1],
   ['360', 'ضرائب مستحقة الدفع', 'Ödenecek vergi ve fonlar', 'Taxes payable', 'liability_current', 'taxPay'],
@@ -94,8 +99,9 @@ export const FOLLOWUP = [
 ];
 
 export function seedAccounting(d) {
-  if (!d.coa.length) d.coa = ACCOUNTS.map(([code, ar, tr, en, type, role, reconcile]) =>
-    ({ id: 'a' + code.replace('.', '_'), code, names: [ar, tr, en], type, role, reconcile: !!reconcile, sys: 1 }));
+  const mk = ([code, ar, tr, en, type, role, reconcile]) => ({ id: 'a' + code.replace('.', '_'), code, names: [ar, tr, en], type, role, reconcile: !!reconcile, sys: 1 });
+  if (!d.coa.length) d.coa = ACCOUNTS.map(mk);
+  else for (const a of ACCOUNTS) if (!d.coa.some(x => x.role === a[5])) d.coa.push(mk(a)); // system accounts added in later versions
   if (!d.taxes.length) d.taxes = TAXES.map(([id, name, scope, rate, include, tevk]) =>
     ({ id, name, scope, rate, include: !!include, tevk, kind: 'vat', active: true }));
   if (!d.taxes.some(x => x.kind === 'stopaj')) d.taxes.push({ id: 'tx_stp20', name: 'Stopaj %20 (kira)', scope: 'purchase', rate: 20, include: false, tevk: 0, kind: 'stopaj', active: true });
