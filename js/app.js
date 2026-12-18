@@ -1,7 +1,8 @@
 // App shell: sign-in, navigation, sync status, language and routing (#page/param).
 import { t, setLang, LANGS } from './i18n.js';
 import { db, prefs, savePrefs, sync, start, signIn, resetPassword, updatePassword, signOut, onSync, fetchRates, today, cloudClient } from './store.js';
-import { h, toast } from './ui.js';
+import { h, toast, fdate } from './ui.js';
+import { markSVG } from './mark.js';
 import * as V1 from './views.js';
 import * as V2 from './acct.js';
 const V = Object.assign({}, V1, V2);
@@ -41,9 +42,10 @@ export function icon(name, size = 18) {
 }
 export function logoMark(size = 36, white) {
   const wrap = h('span', { class: 'logo-mark', style: `width:${size}px;height:${size}px` });
-  wrap.innerHTML = `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${white ? '<rect x=".5" y=".5" width="63" height="63" rx="16" fill="#fff" fill-opacity=".08" stroke="#fff" stroke-opacity=".25"/>' : '<rect width="64" height="64" rx="16" fill="#0B2540"/>'}<path d="M20 15h11a17 17 0 0 1 0 34H20z" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/><circle cx="30" cy="32" r="5" fill="#F4B23E"/></svg>`;
+  wrap.innerHTML = markSVG({ size, tile: white ? 'glass' : 'dark' });
   return wrap;
 }
+const initials = s => (s || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
 
 const GROUPS = [
   [null, ['dashboard']],
@@ -77,19 +79,25 @@ function render() {
   const [page, param] = (location.hash.slice(1) || 'dashboard').split('/');
   const view = (V[page] && !NOT_PAGES.has(page)) ? V[page] : V.dashboard;
   const cur = V[page] && !NOT_PAGES.has(page) ? page : 'dashboard';
+  const grp = GROUPS.find(([, pages]) => pages.includes(cur));
   const nav = h('nav', { class: 'side', 'aria-label': t('appName') },
-    h('a', { class: 'brand', href: '#dashboard' }, logoMark(40, true), h('div', null, h('strong', null, t('appName')), h('small', null, t('slogan')))),
-    h('div', { class: 'company' }, db.settings.company || ''),
+    h('a', { class: 'brand', href: '#dashboard' }, logoMark(42, true), h('div', null, h('strong', null, t('appName')), h('small', null, t('slogan')))),
+    db.settings.company ? h('div', { class: 'company' }, h('i', null, initials(db.settings.company)), h('span', null, db.settings.company)) : null,
     GROUPS.map(([g, pages]) => h('div', { class: 'grp' }, g ? h('div', { class: 'grp-t' }, gl(g)) : null,
       pages.map(p => h('a', { href: '#' + p, class: p === cur ? 'on' : '', 'aria-current': p === cur ? 'page' : null }, icon(p), h('span', null, t('nav_' + p)))))),
     h('div', { class: 'side-foot' },
-      syncPill(),
-      sync.user ? h('div', { class: 'me' }, h('span', { dir: 'ltr' }, sync.user.email), h('button', { class: 'icon', title: t('signOut'), 'aria-label': t('signOut'), onclick: async () => { await signOut(); location.hash = ''; location.reload(); } }, icon('logout'))) : null,
+      sync.user ? h('div', { class: 'me' }, h('i', null, initials(sync.user.email.split('@')[0].replace(/[._-]/g, ' '))), h('span', { dir: 'ltr' }, sync.user.email),
+        h('button', { class: 'icon', title: t('signOut'), 'aria-label': t('signOut'), onclick: async () => { await signOut(); location.hash = ''; location.reload(); } }, icon('logout'))) : null,
       langSwitch(render)));
   let main;
   try { main = view(param); } catch (e) { console.error(e); main = h('pre', { class: 'error' }, e.stack || String(e)); }
-  const top = h('div', { class: 'topbar' }, h('button', { class: 'menu-btn icon', 'aria-label': 'menu', onclick: () => document.body.classList.toggle('nav-open') }, '☰'),
-    h('span', { class: 'top-brand' }, logoMark(26), t('appName')));
+  const top = h('header', { class: 'topbar' },
+    h('button', { class: 'menu-btn icon', 'aria-label': 'menu', onclick: () => document.body.classList.toggle('nav-open') }, '☰'),
+    h('a', { class: 'top-brand', href: '#dashboard' }, logoMark(28), t('appName')),
+    h('div', { class: 'crumb' }, grp && grp[0] ? h('span', null, gl(grp[0])) : null, h('b', null, t('nav_' + cur))),
+    h('div', { class: 'grow' }),
+    h('span', { class: 'today' }, fdate(today())),
+    syncPill());
   const banner = sync.mode === 'local' && page !== 'settings' ? h('a', { class: 'banner', href: '#settings' }, '☁ ' + t('localBanner')) : null;
   document.getElementById('app').replaceChildren(nav, h('main', null, top, banner, main), h('div', { class: 'scrim', onclick: () => document.body.classList.remove('nav-open') }));
   document.body.classList.remove('nav-open');

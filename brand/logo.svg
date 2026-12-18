@@ -1,10 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" role="img" aria-label="دقيق Dakik">
-  <style>.ar{font:700 44px 'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif}.la{font:600 15px 'IBM Plex Sans Arabic','Segoe UI',sans-serif;letter-spacing:6px}</style>
-  <g transform="translate(8 12) scale(1.125)">
-    <rect width="64" height="64" rx="16" fill="#0B2540"/>
-    <path d="M20 15h11a17 17 0 0 1 0 34H20z" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
-    <circle cx="30" cy="32" r="5" fill="#F4B23E"/>
-  </g>
-  <text x="100" y="56" class="ar" fill="#0B2540">دقيق</text>
-  <text x="102" y="82" class="la" fill="#0F9D8A">DAKIK</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 104" role="img" aria-label="دقيق Dakik">
+<style>.ar{font:700 50px 'Readex Pro','IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif}.la{font:600 14px 'Readex Pro','IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif;letter-spacing:7px}</style>
+<svg x="8" y="12" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="80" height="80" fill="none" role="img" aria-label="Dakik">
+<defs>
+<linearGradient id="lgb" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#14406C"/><stop offset="1" stop-color="#081B31"/></linearGradient>
+<linearGradient id="lgg" x1="18" y1="14" x2="44" y2="46" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5FD4C2" stop-opacity=".42"/><stop offset="1" stop-color="#5FD4C2" stop-opacity=".06"/></linearGradient>
+<linearGradient id="lgh" x1="40" y1="43" x2="50" y2="53" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFCB63"/><stop offset="1" stop-color="#EE9B1C"/></linearGradient>
+</defs>
+<rect width="64" height="64" rx="16" fill="url(#lgb)"/>
+<g transform="translate(-2 -1)">
+<path d="M39.7 42.7L49 52" stroke="url(#lgh)" stroke-width="7" stroke-linecap="round"/>
+<path d="M19 14h8a16 16 0 0 1 0 32h-8z" fill="url(#lgg)" stroke="#fff" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M25 37v-3M29.5 37v-6.5M34 37v-10" stroke="#5FD4C2" stroke-width="3" stroke-linecap="round"/>
+<path d="M31.4 20.9a9.5 9.5 0 0 1 4.4 3.7" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
+</g>
+</svg>
+<text x="106" y="62" class="ar" fill="#0B2540">دقيق</text>
+<text x="108" y="88" class="la" fill="#0F9D8A">DAKIK</text>
 </svg>

@@ -38,4 +38,4 @@
 - الربط المباشر مع Eganice عبر API مرحلة لاحقة؛ حالياً يتم استيراد ملف Excel/CSV.
 
 ## التقنية
-صفحة ثابتة بدون خادم (HTML + JavaScript)، تُنشر عبر GitHub Pages. مكتبة SheetJS لقراءة ملفات Excel، ومكتبة Supabase للسحابة (`vendor/`). الخط: IBM Plex Sans Arabic.
+صفحة ثابتة بدون خادم (HTML + JavaScript)، تُنشر عبر GitHub Pages. مكتبة SheetJS لقراءة ملفات Excel، ومكتبة Supabase للسحابة (`vendor/`). الخطوط: Readex Pro للعناوين والأرقام، وIBM Plex Sans Arabic للنصوص.

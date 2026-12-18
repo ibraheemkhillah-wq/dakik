@@ -507,7 +507,7 @@ export function loans() {
   return h('div', { class: 'stack' },
     toolbar(h('h1', null, t('nav_loans')), h('span', { class: 'grow' }), h('button', { class: 'primary', onclick: () => loanForm({}) }, '+ ' + t('newLoan'))),
     card(null, table([{ label: t('name'), get: l => l.name }, { label: t('lender'), get: l => l.lender || '' }, { label: t('date'), get: l => fdate(l.date) },
-      { label: t('amount'), num: 1, get: l => money(l.amount, l.cur || BASE) }, { label: t('interestRate'), num: 1, get: l => n(l.interest) + '%' }, { label: t('months'), num: 1, get: l => String(n(l.months)) },
+      { label: t('amount'), num: 1, get: l => money(l.amount, l.cur || BASE) }, { label: t('interestRate'), num: 1, get: l => n(l.interest) + '%' }, { label: t('nMonths'), num: 1, get: l => String(n(l.months)) },
       { label: t('outstanding'), num: 1, get: l => money(loanState(l).outstanding, l.cur || BASE) },
       { label: t('nextPayment'), get: l => { const x = loanState(l).next; return x ? fdate(x.date) + ' · ' + money(x.due, l.cur || BASE) : badge(t('closedLoan'), 'ok'); } }], db.loans, { onRow: loanView })),
     db.loans.length ? card(t('loansAnalysis'), loansAnalysis()) : null);
@@ -524,7 +524,7 @@ function loanForm(l) {
   if (!rec.rate) rec.rate = rateOn(rec.cur, rec.date) || '';
   const f = form([{ k: 'name', label: t('name'), req: 1 }, { k: 'lender', label: t('lender') }, { k: 'date', label: t('date'), type: 'date', req: 1, onchange: (v, i) => { i.rate.value = rateOn(v.cur, v.date) || ''; } },
     { k: 'amount', label: t('amountBorrowed'), type: 'number', req: 1 }, { k: 'cur', label: t('currency'), type: 'select', options: curOpts(), onchange: (v, i) => { i.rate.value = rateOn(v.cur, v.date) || ''; } },
-    { k: 'rate', label: t('rate'), type: 'number' }, { k: 'interest', label: t('interestRate') + ' (%/' + t('year') + ')', type: 'number' }, { k: 'months', label: t('months'), type: 'number', req: 1 },
+    { k: 'rate', label: t('rate'), type: 'number' }, { k: 'interest', label: t('interestRate') + ' (%/' + t('year') + ')', type: 'number' }, { k: 'months', label: t('nMonths'), type: 'number', req: 1 },
     { k: 'firstDate', label: t('firstPayment'), type: 'date' }, { k: 'accountId', label: t('account'), type: 'select', options: db.accounts.map(a => [a.id, a.name + ' (' + a.cur + ')']) }], rec, v => {
     const out = Object.assign({}, l, v); delete out.lines;
     out.rate = needRate(out.cur, out.rate, out.date); if (!out.rate) return;

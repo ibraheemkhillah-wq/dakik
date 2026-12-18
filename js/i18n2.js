@@ -110,7 +110,7 @@ export const T2 = {
   years: ['سنوات', 'yıl', 'years'], running: ['قيد الإهلاك', 'Aktif', 'Running'], disposed: ['مُستبعد/مُباع', 'Elden çıkarıldı', 'Disposed'], dispose: ['البيع أو الاستبعاد', 'Satış / elden çıkarma', 'Sell or dispose'],
   deprBoard: ['جدول الإهلاك', 'Amortisman tablosu', 'Depreciation board'], cumulative: ['المتراكم', 'Birikmiş', 'Cumulative'],
   newLoan: ['قرض جديد', 'Yeni kredi', 'New loan'], lender: ['الجهة المُقرضة', 'Kredi veren', 'Lender'], amountBorrowed: ['مبلغ القرض', 'Kredi tutarı', 'Amount borrowed'],
-  interestRate: ['نسبة الفائدة', 'Faiz oranı', 'Interest rate'], months: ['عدد الأشهر', 'Ay sayısı', 'Months'], firstPayment: ['تاريخ أول قسط', 'İlk taksit tarihi', 'First payment'],
+  interestRate: ['نسبة الفائدة', 'Faiz oranı', 'Interest rate'], nMonths: ['عدد الأشهر', 'Ay sayısı', 'Months'], firstPayment: ['تاريخ أول قسط', 'İlk taksit tarihi', 'First payment'],
   outstanding: ['الأصل المتبقي', 'Kalan anapara', 'Outstanding principal'], nextPayment: ['القسط القادم', 'Sonraki taksit', 'Next payment'], closedLoan: ['مسدّد', 'Kapandı', 'Closed'],
   principal: ['أصل القرض', 'Anapara', 'Principal'], interest: ['الفائدة', 'Faiz', 'Interest'], recordLoan: ['تسجيل استلام القرض', 'Kredi girişini kaydet', 'Record loan receipt'],
   payInstalment: ['دفع القسط القادم', 'Sıradaki taksiti öde', 'Pay next instalment'], loansAnalysis: ['تحليل القروض حسب السنة', 'Yıllara göre krediler', 'Loans analysis by year'],
