@@ -6,8 +6,10 @@ import { markSVG } from './mark.js';
 import * as V1 from './views.js';
 import * as V2 from './acct.js';
 import * as V3 from './checks.js';
-const V = Object.assign({}, V1, V2, V3);
-const NOT_PAGES = new Set(['setRerender', 'moveForm', 'setAcctRerender', 'registerPayment', 'invoiceForm', 'entryForm', 'entryView', 'payState', 'setChecksRerender']);
+import * as V4 from './recurring.js';
+import * as V5 from './batches.js';
+const V = Object.assign({}, V1, V2, V3, V4, V5);
+const NOT_PAGES = new Set(['setRerender', 'moveForm', 'setAcctRerender', 'registerPayment', 'invoiceForm', 'entryForm', 'entryView', 'payState', 'setChecksRerender', 'setRecurringRerender', 'setBatchesRerender', 'occurrences', 'pendingOf', 'recurringDue', 'nextDate', 'openPayables', 'nextEntryNo']);
 
 // Line icons (24×24, stroke).
 const ICONS = {
@@ -24,6 +26,8 @@ const ICONS = {
   rates: 'M4 8h15l-4-4 M20 16H5l4 4',
   settings: 'M4 6h9 M17 6h3 M4 12h3 M11 12h9 M4 18h11 M19 18h1 M15 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M9 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   logout: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10',
+  recurring: 'M4 12a8 8 0 0 1 14-5.3 M20 4v4h-4 M20 12a8 8 0 0 1-14 5.3 M4 20v-4h4',
+  batches: 'M4 6h16 M4 12h16 M4 18h10 M18 16l2 2-2 2',
   checks: 'M3 7h18v10H3z M7 11h6 M7 14h3 M16 13.5l1.5 1.5 2.5-3',
   invoices: 'M6 3h12v18H6z M9 7h6 M9 11h6 M9 15h3 M14 15h1',
   journal: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11 M9 8h6',
@@ -53,8 +57,8 @@ const GROUPS = [
   [null, ['dashboard']],
   ['grp_ops', ['contracts', 'customers', 'collections']],
   ['grp_fleet', ['cars', 'investors']],
-  ['grp_fin', ['invoices', 'suppliers', 'bills', 'cash', 'checks', 'reports', 'rates']],
-  ['grp_acc', ['journal', 'ledger', 'assets', 'loans', 'budgets', 'closing', 'accounting']],
+  ['grp_fin', ['invoices', 'suppliers', 'bills', 'cash', 'checks', 'batches', 'reports', 'rates']],
+  ['grp_acc', ['journal', 'recurring', 'ledger', 'assets', 'loans', 'budgets', 'closing', 'accounting']],
   [null, ['settings']],
 ];
 const GRP = { grp_ops: ['العمليات', 'Operasyon', 'Operations'], grp_fleet: ['الأسطول', 'Filo', 'Fleet'], grp_fin: ['المالية', 'Finans', 'Finance'], grp_acc: ['المحاسبة', 'Muhasebe', 'Accounting'] };
@@ -139,7 +143,7 @@ function scheduleRender() { clearTimeout(renderTimer); renderTimer = setTimeout(
 function paintSync() { const el = document.querySelector('.sync'); if (el) el.replaceWith(syncPill()); }
 
 function boot2() {
-  V1.setRerender(render); V2.setAcctRerender(render); V3.setChecksRerender(render);
+  V1.setRerender(render); V2.setAcctRerender(render); V3.setChecksRerender(render); V4.setRecurringRerender(render); V5.setBatchesRerender(render);
   render();
   onSync(changed => changed ? scheduleRender() : paintSync());
   window.addEventListener('hashchange', render);

@@ -257,7 +257,7 @@ export function registerPayment({ k, inv, bill }) {
 // Journal entries
 // =====================================================================
 const jState = { j: '', from: '', to: '', show: 'all' };
-function nextEntryNo(date) {
+export function nextEntryNo(date) {
   const pre = 'MISC/' + date.slice(0, 4) + '/';
   const max = db.entries.filter(e => (e.no || '').startsWith(pre)).reduce((m, e) => Math.max(m, +e.no.slice(pre.length) || 0), 0);
   return pre + String(max + 1).padStart(4, '0');

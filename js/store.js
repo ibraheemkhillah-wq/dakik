@@ -396,5 +396,7 @@ export function loadDemo() {
     const c7 = chq({ type: 'out', no: 'KT-900101', partyId: s1.id, amount: 40000, date: '2026-10-25', due: '2026-11-25' });
     c7.log = [{ date: '2026-11-25', act: 'pay', accountId: bank.id, moveId: collect(c7, '2026-11-25', bank, 'out') }];
   }
+  d.recurring.push({ id: id(), name: 'Ofis kirası', kind: 'bill', every: 1, day: 5, start: '2027-01-01', cur: 'TRY', amount: 45000, category: 'rent', accountId: bank.id, active: true },
+    { id: id(), name: 'Kasko taksiti — Anadolu Sigorta', kind: 'bill', every: 1, day: 3, start: '2027-01-01', cur: 'TRY', amount: 25200, category: 'insurance', supplierId: s2.id, active: true });
   replaceAll(d);
 }

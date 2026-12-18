@@ -5,6 +5,7 @@ import { db, save, upsert, remove, byId, uid, today, rateOn, setRate, fetchRates
 import * as C from './calc.js';
 import { h, num, money, pct, fdate, monthName, monthShort, toast, modal, form, table, badge, barChart, readSheet, parseDate, parseAmount, download } from './ui.js';
 import { registerPayment, invoiceForm } from './acct.js';
+import { recurringDue } from './recurring.js';
 import * as G from './gl.js';
 
 const disp = () => prefs.display || BASE;
@@ -71,6 +72,7 @@ export function dashboard() {
         h('a', { class: 'btn', href: '#cash' }, t('nav_cash')), h('a', { class: 'btn', href: '#cars' }, t('nav_cars'))));
   }
   const [mFrom, mTo] = C.monthRange(today().slice(0, 7));
+  const recDue = recurringDue();
   const p = C.pnl(mFrom, mTo, disp());
   const cash = sum(db.accounts, a => cv(C.accountBase(a), today()));
   const recv = sum(C.aging(), r => r.total);
@@ -88,6 +90,7 @@ export function dashboard() {
   });
   return h('div', { class: 'stack' },
     toolbar(h('h1', null, t('nav_dashboard')), h('span', { class: 'grow' }), displayToggle()),
+    recDue ? h('a', { class: 'banner', href: '#recurring' }, '⏰ ' + t('r_dueBanner', { n: recDue })) : null,
     h('div', { class: 'kpis' },
       kpi(t('kpi_revenue'), M(p.revenue, 1), monthName(today().slice(0, 7))),
       kpi(t('kpi_profit'), M(p.company, 1), t('companyNet')),
@@ -296,7 +299,7 @@ export function customers(param) {
 function customerEdit(c) {
   let m;
   const f = form([{ k: 'name', label: t('name'), req: 1 }, { k: 'phone', label: t('phone') }, { k: 'email', label: t('email') },
-    { k: 'taxNo', label: t('taxNo') }, { k: 'opening', label: t('opening') + ' (₺)', type: 'number' }, { k: 'note', label: t('note'), type: 'textarea', full: 1 }],
+    { k: 'taxNo', label: t('taxNo') }, { k: 'opening', label: t('opening') + ' ($)', type: 'number' }, { k: 'note', label: t('note'), type: 'textarea', full: 1 }],
   c, v => { upsert('customers', Object.assign({}, c, v)); m.close(); rerender(); });
   m = modal(c.id ? c.name : t('add') + ' — ' + t('customer'), [f, c.id ? h('div', { class: 'row' }, h('span', { class: 'grow' }),
     h('button', { class: 'danger', onclick: () => del('customers', c, m.close, r => db.contracts.some(k => k.customerId === r.id) || db.moves.some(x => x.partyId === r.id)) }, t('del'))) : null]);
@@ -472,7 +475,7 @@ export function investors(param) {
 function investorEdit(i) {
   let m;
   const f = form([{ k: 'name', label: t('name'), req: 1 }, { k: 'phone', label: t('phone') }, { k: 'email', label: t('email') },
-    { k: 'opening', label: t('opening') + ' (₺)', type: 'number', help: t('investorPayables') }, { k: 'note', label: t('note'), type: 'textarea', full: 1 }],
+    { k: 'opening', label: t('opening') + ' ($)', type: 'number', help: t('investorPayables') }, { k: 'note', label: t('note'), type: 'textarea', full: 1 }],
   i, v => { upsert('investors', Object.assign({}, i, v)); m.close(); rerender(); });
   m = modal(i.id ? i.name : t('add') + ' — ' + t('investor'), [f, i.id ? h('div', { class: 'row' }, h('span', { class: 'grow' }),
     h('button', { class: 'danger', onclick: () => del('investors', i, m.close, r => db.cars.some(c => c.investorId === r.id) || db.moves.some(x => x.partyId === r.id)) }, t('del'))) : null]);
@@ -532,7 +535,7 @@ export function suppliers(param) {
 function supplierEdit(s) {
   let m;
   const f = form([{ k: 'name', label: t('name'), req: 1 }, { k: 'category', label: t('category'), type: 'select', options: [['', t('none')], ...BILL_CATS.map(c => [c, t('c_' + c)])] },
-    { k: 'phone', label: t('phone') }, { k: 'taxNo', label: t('taxNo') }, { k: 'opening', label: t('opening') + ' (₺)', type: 'number' }, { k: 'note', label: t('note'), type: 'textarea', full: 1 }],
+    { k: 'phone', label: t('phone') }, { k: 'taxNo', label: t('taxNo') }, { k: 'iban', label: 'IBAN' }, { k: 'opening', label: t('opening') + ' ($)', type: 'number' }, { k: 'note', label: t('note'), type: 'textarea', full: 1 }],
   s, v => { upsert('suppliers', Object.assign({}, s, v)); m.close(); rerender(); });
   m = modal(s.id ? s.name : t('add') + ' — ' + t('supplier'), [f, s.id ? h('div', { class: 'row' }, h('span', { class: 'grow' }),
     h('button', { class: 'danger', onclick: () => del('suppliers', s, m.close, r => db.bills.some(b => b.supplierId === r.id) || db.moves.some(x => x.partyId === r.id)) }, t('del'))) : null]);
