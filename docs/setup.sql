@@ -27,6 +27,12 @@ create table if not exists public.members (
 alter table public.records enable row level security;
 alter table public.members enable row level security;
 
+-- Signed-in users reach the tables through the Data API; the policies below still decide what each one sees.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.records to authenticated;
+grant select on public.members to authenticated;
+grant execute on function public.is_member() to authenticated;
+
 create or replace function public.is_member() returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.members where user_id = auth.uid())
 $$;
