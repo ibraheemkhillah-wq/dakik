@@ -6,6 +6,7 @@ import * as C from './calc.js';
 import * as G from './gl.js';
 import { h, num, money, pct, fdate, toast, modal, form, table, badge } from './ui.js';
 import { ACC_TYPES } from './coa.js';
+import { mizanDialog } from './mizan.js';
 
 let rerender = () => {};
 export function setAcctRerender(f) { rerender = f; }
@@ -352,9 +353,9 @@ export function accounting() {
   let content;
   if (sState.tab === 'coa') {
     const bal = G.balances(null, today());
-    content = h('div', null, h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { class: 'primary', onclick: () => accountForm({}) }, '+ ' + t('newAccount'))),
+    content = h('div', null, h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { onclick: () => mizanDialog(rerender) }, '⇪ ' + t('mz_btn')), h('button', { class: 'primary', onclick: () => accountForm({}) }, '+ ' + t('newAccount'))),
       table([{ label: t('code'), get: a => a.code, sort: a => a.code, text: a => a.code + ' ' + G.accName(a) }, { label: t('name'), get: a => G.accName(a) },
-        { label: t('type'), get: a => t('at_' + a.type) }, { label: t('group'), get: a => G.groupName(a.code) },
+        { label: t('type'), get: a => t('at_' + a.type) }, { label: t('group'), get: a => a.grp || G.groupName(a.code) },
         { label: t('reconcile'), get: a => a.reconcile ? '✓' : '' },
         { label: t('balance'), num: 1, get: a => { const b = bal.get(a.id); return b ? M(b.end) : '—'; }, sort: a => (bal.get(a.id) || { end: 0 }).end },
         { label: '', get: a => a.money ? badge(t('moneyAcc'), 'info') : a.role ? badge(t('system')) : a.deprecated ? badge(t('deprecated'), 'warn') : '' }],
