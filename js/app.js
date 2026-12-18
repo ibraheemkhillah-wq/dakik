@@ -2,7 +2,10 @@
 import { t, setLang, LANGS } from './i18n.js';
 import { db, prefs, savePrefs, sync, start, signIn, resetPassword, updatePassword, signOut, onSync, fetchRates, today, cloudClient } from './store.js';
 import { h, toast } from './ui.js';
-import * as V from './views.js';
+import * as V1 from './views.js';
+import * as V2 from './acct.js';
+const V = Object.assign({}, V1, V2);
+const NOT_PAGES = new Set(['setRerender', 'moveForm', 'setAcctRerender', 'registerPayment', 'invoiceForm', 'entryForm', 'entryView', 'payState']);
 
 // Line icons (24×24, stroke).
 const ICONS = {
@@ -19,6 +22,14 @@ const ICONS = {
   rates: 'M4 8h15l-4-4 M20 16H5l4 4',
   settings: 'M4 6h9 M17 6h3 M4 12h3 M11 12h9 M4 18h11 M19 18h1 M15 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M9 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   logout: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10',
+  invoices: 'M6 3h12v18H6z M9 7h6 M9 11h6 M9 15h3 M14 15h1',
+  journal: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11 M9 8h6',
+  ledger: 'M4 4h16v16H4z M4 9h16 M4 14h16 M10 4v16',
+  assets: 'M4 20V9l8-5 8 5v11z M9 20v-6h6v6',
+  loans: 'M3 10l9-6 9 6 M5 10v8 M9.5 10v8 M14.5 10v8 M19 10v8 M3 20h18',
+  budgets: 'M12 3v9h9 M12 3a9 9 0 1 0 9 9',
+  closing: 'M7 11V7a5 5 0 0 1 10 0v4 M5 11h14v10H5z M12 15v2',
+  accounting: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
 };
 export function icon(name, size = 18) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -38,10 +49,11 @@ const GROUPS = [
   [null, ['dashboard']],
   ['grp_ops', ['contracts', 'customers', 'collections']],
   ['grp_fleet', ['cars', 'investors']],
-  ['grp_fin', ['suppliers', 'bills', 'cash', 'reports', 'rates']],
+  ['grp_fin', ['invoices', 'suppliers', 'bills', 'cash', 'reports', 'rates']],
+  ['grp_acc', ['journal', 'ledger', 'assets', 'loans', 'budgets', 'closing', 'accounting']],
   [null, ['settings']],
 ];
-const GRP = { grp_ops: ['العمليات', 'Operasyon', 'Operations'], grp_fleet: ['الأسطول', 'Filo', 'Fleet'], grp_fin: ['المالية', 'Finans', 'Finance'] };
+const GRP = { grp_ops: ['العمليات', 'Operasyon', 'Operations'], grp_fleet: ['الأسطول', 'Filo', 'Fleet'], grp_fin: ['المالية', 'Finans', 'Finance'], grp_acc: ['المحاسبة', 'Muhasebe', 'Accounting'] };
 const gl = k => GRP[k][{ ar: 0, tr: 1, en: 2 }[prefs.lang] || 0];
 
 function applyLang() {
@@ -63,8 +75,8 @@ function syncPill() {
 function render() {
   applyLang();
   const [page, param] = (location.hash.slice(1) || 'dashboard').split('/');
-  const view = (V[page] && page !== 'setRerender' && page !== 'moveForm') ? V[page] : V.dashboard;
-  const cur = V[page] ? page : 'dashboard';
+  const view = (V[page] && !NOT_PAGES.has(page)) ? V[page] : V.dashboard;
+  const cur = V[page] && !NOT_PAGES.has(page) ? page : 'dashboard';
   const nav = h('nav', { class: 'side', 'aria-label': t('appName') },
     h('a', { class: 'brand', href: '#dashboard' }, logoMark(40, true), h('div', null, h('strong', null, t('appName')), h('small', null, t('slogan')))),
     h('div', { class: 'company' }, db.settings.company || ''),
@@ -117,7 +129,7 @@ function scheduleRender() { clearTimeout(renderTimer); renderTimer = setTimeout(
 function paintSync() { const el = document.querySelector('.sync'); if (el) el.replaceWith(syncPill()); }
 
 function boot2() {
-  V.setRerender(render);
+  V1.setRerender(render); V2.setAcctRerender(render);
   render();
   onSync(changed => changed ? scheduleRender() : paintSync());
   window.addEventListener('hashchange', render);

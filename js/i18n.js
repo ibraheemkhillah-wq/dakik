@@ -1,4 +1,5 @@
 // Translations: Arabic (default), Turkish, English.
+import { T2 } from './i18n2.js';
 export const LANGS = { ar: { dir: 'rtl', name: 'العربية' }, tr: { dir: 'ltr', name: 'Türkçe' }, en: { dir: 'ltr', name: 'English' } };
 
 const T = {
@@ -207,6 +208,8 @@ const T = {
            ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'],
            ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']],
 };
+
+Object.assign(T, T2);
 
 const IDX = { ar: 0, tr: 1, en: 2 };
 let lang = 'ar';

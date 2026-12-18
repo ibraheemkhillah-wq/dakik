@@ -4,6 +4,8 @@ import { db, save, upsert, remove, byId, uid, today, rateOn, setRate, fetchRates
   sync, cloudConfig, setCloudConfig, uploadLocal, signOut, updatePassword, BASE, CURS, SYM, BILL_CATS, EXTRAS, ACC_TYPES, MOVE_KINDS } from './store.js';
 import * as C from './calc.js';
 import { h, num, money, pct, fdate, monthName, monthShort, toast, modal, form, table, badge, barChart, readSheet, parseDate, parseAmount, download } from './ui.js';
+import { registerPayment, invoiceForm } from './acct.js';
+import * as G from './gl.js';
 
 const disp = () => prefs.display || BASE;
 const cv = (v, d) => C.conv(v, d, disp());
@@ -13,6 +15,9 @@ const carName = id => { const c = byId('cars', id); return c ? c.plate + (c.mode
 const opts = (coll, label = x => x.name, none = true) => [...(none ? [['', t('none')]] : []), ...db[coll].map(x => [x.id, label(x)])];
 const curOpts = () => CURS.map(c => [c, SYM[c] + ' ' + t(c)]);
 const sum = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
+const taxOpts = scope => [['', t('noTax')], ...db.taxes.filter(x => x.active !== false && x.scope === scope).map(x => [x.id, x.name])];
+const termOpts = () => [['', '—'], ...db.terms.map(x => [x.id, x.names ? x.names[{ ar: 0, tr: 1, en: 2 }[prefs.lang] || 0] : x.name])];
+const glOpts = (filter = () => true, none) => [...(none ? [['', none]] : []), ...G.allAccounts().filter(a => !a.deprecated && !a.money && filter(a)).map(a => [a.id, a.code + ' ' + G.accName(a)])];
 const firstOfMonth = () => today().slice(0, 7) + '-01';
 const firstOfYear = () => today().slice(0, 4) + '-01-01';
 let rerender = () => {};
@@ -142,7 +147,7 @@ export function contracts(param) {
 }
 
 function contractForm(k) {
-  const rec = Object.assign({ date: today(), cur: BASE, rate: 1, status: 'open', extras: {} }, k);
+  const rec = Object.assign({ date: today(), cur: BASE, rate: 1, status: 'open', extras: {}, taxId: k.id ? '' : db.settings.defSaleTax || '', termId: k.id ? '' : db.settings.defTerm || '' }, k);
   for (const x of EXTRAS) rec['x_' + x] = (rec.extras || {})[x] || '';
   const fields = [
     { k: 'no', label: t('contractNo'), req: 1 },
@@ -153,6 +158,8 @@ function contractForm(k) {
     { k: 'amount', label: t('rentAmount'), type: 'number', req: 1 },
     { k: 'cur', label: t('currency'), type: 'select', options: curOpts(), onchange: syncRate() },
     rateFields(),
+    { k: 'taxId', label: t('tax'), type: 'select', options: taxOpts('sale') },
+    { k: 'termId', label: t('paymentTerms'), type: 'select', options: termOpts() },
     { k: 'status', label: t('status'), type: 'select', options: [['open', t('open')], ['closed', t('closed')]] },
     { k: 'closeDate', label: t('closeDate'), type: 'date' },
     { type: 'section', label: t('extras') },
@@ -170,7 +177,9 @@ function contractForm(k) {
     upsert('contracts', out); toast(t('saved')); m.close(); rerender();
   });
   const extra = k.id ? h('div', { class: 'row' },
-    h('button', { onclick: () => { m.close(); moveForm({ kind: 'receipt', partyId: k.customerId, contractId: k.id, dir: 'in', note: t('contractNo') + ' ' + k.no }); } }, '💵 ' + t('receivePayment')),
+    h('button', { class: 'primary', onclick: () => { m.close(); registerPayment({ k }); } }, '💵 ' + t('registerPayment')),
+    h('button', { onclick: () => { m.close(); invoiceForm({ type: 'out_refund', partnerId: k.customerId, contractId: k.id, cur: k.cur, rate: k.rate, ref: k.no,
+      lines: [{ desc: t('contractNo') + ' ' + k.no, acc: C.roleAcc('rent'), car: k.carId, qty: 1, price: '', tax: k.taxId || '' }] }); } }, '↩ ' + t('creditNote')),
     h('span', { class: 'grow' }),
     h('button', { class: 'danger', onclick: () => del('contracts', k, m.close, r => db.moves.some(x => x.contractId === r.id)) }, t('del'))) : null;
   m = modal(k.id ? t('contractNo') + ' ' + k.no : t('add') + ' — ' + t('nav_contracts'), [f, extra], { wide: 1, onClose: () => { if (location.hash.split('/')[1]) history.replaceState(null, '', '#contracts'); } });
@@ -325,7 +334,10 @@ export function collections() {
   const rows = C.aging();
   const tot = k => sum(rows, r => r[k]);
   const late = rows.filter(r => r.oldest > 0 && r.total > 0.01).sort((a, b) => b.oldest - a.oldest);
-  const level = d => d > 30 ? 3 : d > 7 ? 2 : 1;
+  const FL = db.settings.followup || [];
+  const lvIdx = d => Math.max(0, FL.filter(x => d >= x.days).length - 1);
+  const level = d => Math.min(3, lvIdx(d) + 1);
+  const lvName = d => { const x = FL[lvIdx(d)], nn = x && (x.names || x.name); return Array.isArray(nn) ? nn[{ ar: 0, tr: 1, en: 2 }[prefs.lang] || 0] : nn || t('lvl' + level(d)); };
   return h('div', { class: 'stack' },
     toolbar(h('h1', null, t('nav_collections'))),
     card(t('aging'), table([
@@ -341,7 +353,7 @@ export function collections() {
       { label: t('customer'), get: r => r.cu.name }, { label: t('phone'), get: r => h('span', { dir: 'ltr' }, r.cu.phone || '') },
       { label: t('daysLate'), num: 1, get: r => String(r.oldest), sort: r => r.oldest },
       { label: t('due'), num: 1, get: r => money(r.total), sort: r => r.total },
-      { label: t('reminder'), get: r => badge(t('lvl' + level(r.oldest)), ['', 'info', 'warn', 'bad'][level(r.oldest)]), sort: r => r.oldest },
+      { label: t('reminder'), get: r => badge(lvName(r.oldest), ['', 'info', 'warn', 'bad'][level(r.oldest)]), sort: r => r.oldest },
       { label: t('lastReminder'), get: r => { const l = (r.cu.reminders || []).slice(-1)[0]; return l ? fdate(l.date) + ' · ' + t('lvl' + l.level) : '—'; } },
       { label: '', nosort: 1, get: r => {
         const lv = level(r.oldest);
@@ -384,6 +396,9 @@ function carEdit(c) {
     { k: 'purchasePrice', label: t('purchasePrice'), type: 'number' },
     { k: 'cur', label: t('currency'), type: 'select', options: curOpts(), onchange: syncRate('purchaseDate') }, rateFields(),
     { k: 'lifeYears', label: t('lifeYears'), type: 'number' }, { k: 'salvage', label: t('salvage'), type: 'number' },
+    { k: 'deprMethod', label: t('method'), type: 'select', options: ['linear', 'degressive', 'degressive_linear'].map(x => [x, t('dm_' + x)]) },
+    { k: 'deprFactor', label: t('declFactor'), type: 'number', help: t('declFactorHelp') },
+    { k: 'fundAcc', label: t('fundAcc'), type: 'select', options: glOpts(a => !G.isPL(a), t('auto')), help: t('fundAccHelp') },
     { type: 'section', label: t('investor') },
     { k: 'investorId', label: t('investor'), type: 'select', options: opts('investors') },
     { k: 'share', label: t('investorShare'), type: 'number' },
@@ -393,6 +408,7 @@ function carEdit(c) {
     { type: 'section', label: t('saleDate') },
     { k: 'saleDate', label: t('saleDate'), type: 'date' }, { k: 'salePrice', label: t('salePrice'), type: 'number' },
     { k: 'saleCur', label: t('currency'), type: 'select', options: curOpts() },
+    { k: 'saleAcc', label: t('saleAcc'), type: 'select', options: glOpts(a => !G.isPL(a), t('auto')) },
     { k: 'note', label: t('note'), type: 'textarea', full: 1 }], rec, v => {
     if (v.share < 0 || v.share > 100) { toast(t('investorShare') + ' 0–100', true); return; }
     const out = Object.assign({}, c, v);
@@ -556,7 +572,7 @@ export function bills() {
       list, { onRow: billForm, search: true, foot: [t('total'), '', '', '', money(sum(list, C.baseOf)), '', ''] })));
 }
 function billForm(b) {
-  const rec = Object.assign({ date: today(), cur: 'TRY', category: 'maintenance' }, b);
+  const rec = Object.assign({ date: today(), cur: 'TRY', category: 'maintenance', taxId: b.id ? '' : db.settings.defPurchTax || '' }, b);
   if (!rec.rate) rec.rate = rateOn(rec.cur, rec.date) || '';
   let m;
   const f = form([
@@ -566,24 +582,35 @@ function billForm(b) {
     { k: 'carId', label: t('car'), type: 'select', options: opts('cars', x => x.plate + ' · ' + (x.model || '')) },
     { k: 'amount', label: t('amount'), type: 'number', req: 1 },
     { k: 'cur', label: t('currency'), type: 'select', options: curOpts(), onchange: syncRate() }, rateFields(),
+    { k: 'taxId', label: t('tax'), type: 'select', options: taxOpts('purchase') },
     { k: 'accountId', label: t('paidFrom'), type: 'select', options: [['', t('onCredit')], ...db.accounts.map(a => [a.id, a.name + ' (' + a.cur + ')'])] },
+    { k: 'termId', label: t('paymentTerms'), type: 'select', options: termOpts() },
+    { k: 'ref', label: t('vendorRef') },
+    { k: 'deferStart', label: t('deferStart'), type: 'date', help: t('deferHelp') }, { k: 'deferEnd', label: t('deferEnd'), type: 'date' },
     { k: 'note', label: t('note'), type: 'textarea', full: 1 }], rec, v => {
     if (!v.accountId && !v.supplierId) { toast(t('paidFrom') + ' / ' + t('supplier') + ': ' + t('required'), true); return; }
     const rate = needRate(v.cur, v.rate, v.date); if (!rate) return;
+    if ((v.deferStart && !v.deferEnd) || (v.deferEnd && v.deferEnd < v.deferStart)) { toast(t('deferEnd') + ' ✕', true); return; }
     const out = upsert('bills', Object.assign({}, b, v, { rate }));
+    const gross = +C.billGross(out).toFixed(2);
     // keep the linked payment in step with the bill
     db.moves = db.moves.filter(x => x.billId !== out.id);
     if (out.accountId) {
       const acc = byId('accounts', out.accountId);
       const accRate = acc.cur === out.cur ? out.rate : (acc.cur === BASE ? 1 : rateOn(acc.cur, out.date));
-      const amount = acc.cur === out.cur ? out.amount : +(out.amount / out.rate * accRate).toFixed(2);
+      const amount = acc.cur === out.cur ? gross : +(gross / out.rate * accRate).toFixed(2);
       db.moves.push({ id: uid(), date: out.date, accountId: acc.id, dir: 'out', amount, rate: accRate,
         kind: out.supplierId ? 'supplier' : 'expense', partyId: out.supplierId || '', billId: out.id, note: out.note || t('c_' + out.category) });
     }
     save(); m.close(); rerender();
   });
-  m = modal(b.id ? t('bill') : t('add') + ' — ' + t('bill'), [f, b.id ? h('div', { class: 'row' }, h('span', { class: 'grow' }),
-    h('button', { class: 'danger', onclick: () => { if (!confirm(t('confirmDelete'))) return; db.moves = db.moves.filter(x => x.billId !== b.id); remove('bills', b.id); m.close(); rerender(); } }, t('del'))) : null], { wide: 1 });
+  const residual = b.id ? C.billBase(b) - C.billPaid(b) : 0;
+  m = modal(b.id ? t('bill') : t('add') + ' — ' + t('bill'), [b.id && !b.accountId ? h('p', null, t('residual') + ': ', h('strong', null, money(residual))) : null, f, b.id ? h('div', { class: 'row' },
+    !b.accountId && residual > 0.01 ? h('button', { class: 'primary', onclick: () => { m.close(); registerPayment({ bill: b }); } }, '💵 ' + t('registerPayment')) : null,
+    b.supplierId ? h('button', { onclick: () => { m.close(); invoiceForm({ type: 'in_refund', partnerId: b.supplierId, billId: b.id, cur: b.cur, rate: b.rate, ref: b.ref || '',
+      lines: [{ desc: b.note || t('c_' + b.category), acc: C.roleAcc('exp_' + b.category) || C.roleAcc('exp_other'), cat: b.category, car: b.carId || '', qty: 1, price: '', tax: b.taxId || '' }] }); } }, '↩ ' + t('refund')) : null,
+    h('span', { class: 'grow' }),
+    h('button', { class: 'danger', onclick: () => { if (!confirm(t('confirmDelete'))) return; remove('bills', b.id); db.moves = db.moves.filter(x => x.billId !== b.id); save(); m.close(); rerender(); } }, t('del'))) : null], { wide: 1 });
 }
 
 // =====================================================================
@@ -593,7 +620,7 @@ const mState = { tab: 'moves', acc: '', from: '', to: '' };
 export function cash(param) {
   if (param && byId('accounts', param)) { mState.acc = param; mState.tab = 'moves'; }
   const unmatched = db.moves.filter(m => m.kind === 'unassigned');
-  const tabs = [['moves', t('moves')], ['unmatched', t('unmatched') + (unmatched.length ? ` (${unmatched.length})` : '')], ['liquidity', t('liquidity')], ['rules', t('rules')]];
+  const tabs = [['moves', t('moves')], ['unmatched', t('unmatched') + (unmatched.length ? ` (${unmatched.length})` : '')], ['reconcile', t('bankRec')], ['liquidity', t('liquidity')], ['rules', t('rules')]];
   let content;
   if (mState.tab === 'moves') {
     const list = db.moves.filter(m => (!mState.acc || m.accountId === mState.acc) && (!mState.from || m.date >= mState.from) && (!mState.to || m.date <= mState.to))
@@ -604,7 +631,8 @@ export function cash(param) {
     movesTable(list));
   } else if (mState.tab === 'unmatched') {
     content = h('div', null, h('div', { class: 'row' }, h('button', { onclick: () => { const n = applyRules(); toast(String(n)); rerender(); } }, t('applyRules'))), movesTable(unmatched));
-  } else if (mState.tab === 'liquidity') content = liquidity();
+  } else if (mState.tab === 'reconcile') content = reconcileView();
+  else if (mState.tab === 'liquidity') content = liquidity();
   else content = rulesView();
   return h('div', { class: 'stack' },
     toolbar(h('h1', null, t('nav_cash')), h('span', { class: 'grow' }),
@@ -620,6 +648,8 @@ export function cash(param) {
     card(null, content));
 }
 function partyName(m) {
+  if (m.kind === 'loan') return name('loans', m.partyId);
+  if ((m.kind === 'other' || m.kind === 'expense' || m.kind === 'capital') && m.glAccount) return G.accLabel(m.glAccount);
   if (m.kind === 'receipt') return name('customers', m.partyId);
   if (m.kind === 'supplier') return name('suppliers', m.partyId);
   if (m.kind === 'investor') return name('investors', m.partyId);
@@ -657,6 +687,7 @@ function partyOptions(kind) {
   if (kind === 'receipt') return opts('customers');
   if (kind === 'supplier') return opts('suppliers');
   if (kind === 'investor') return opts('investors');
+  if (kind === 'loan') return opts('loans');
   return [['', t('none')]];
 }
 export function moveForm(mv) {
@@ -667,6 +698,8 @@ export function moveForm(mv) {
   const contractOpts = cid => [['', t('none')], ...db.contracts.filter(k => k.customerId === cid).sort((a, b) => a.date < b.date ? 1 : -1)
     .map(k => [k.id, k.no + ' · ' + fdate(k.date) + ' · ' + money(C.contractTotal(k), k.cur)])];
   const setOpts = (sel, list, val) => sel.replaceChildren(...list.map(([v, l]) => h('option', { value: v, selected: v === val }, l)));
+  const invOpts = (kind, pid) => [['', t('none')], ...db.invoices.filter(i => i.state === 'posted' && i.partnerId === pid && C.invSign(i) > 0 && (kind === 'receipt' ? C.isSale(i) : kind === 'supplier' ? !C.isSale(i) : false))
+    .map(i => [i.id, i.no + ' · ' + money(C.invTotals(i).gross, i.cur || BASE)])];
   let m;
   const fields = [
     { k: 'date', label: t('date'), type: 'date', req: 1, onchange: (v, i) => { i.rate.value = rateOn(accCur(v.accountId), v.date) || ''; } },
@@ -675,15 +708,20 @@ export function moveForm(mv) {
     { k: 'amount', label: t('amount'), type: 'number', req: 1 },
     { k: 'rate', label: t('rate'), type: 'number', help: t('rateHint') },
     { k: 'kind', label: t('type'), type: 'select', options: MOVE_KINDS.filter(k => k !== 'transfer').map(k => [k, t('k_' + k)]),
-      onchange: (v, i) => { setOpts(i.partyId, partyOptions(v.kind), ''); i.dir.value = v.kind === 'receipt' ? 'in' : ['supplier', 'investor', 'expense'].includes(v.kind) ? 'out' : i.dir.value; setOpts(i.contractId, [['', t('none')]], ''); } },
-    { k: 'partyId', label: t('party'), type: 'select', options: partyOptions(rec.kind), onchange: (v, i) => { if (v.kind === 'receipt') setOpts(i.contractId, contractOpts(v.partyId), ''); } },
+      onchange: (v, i) => { setOpts(i.partyId, partyOptions(v.kind), ''); i.dir.value = v.kind === 'receipt' ? 'in' : ['supplier', 'investor', 'expense'].includes(v.kind) ? 'out' : i.dir.value; setOpts(i.contractId, [['', t('none')]], ''); setOpts(i.invoiceId, [['', t('none')]], ''); } },
+    { k: 'partyId', label: t('party'), type: 'select', options: partyOptions(rec.kind), onchange: (v, i) => { if (v.kind === 'receipt') setOpts(i.contractId, contractOpts(v.partyId), ''); setOpts(i.invoiceId, invOpts(v.kind, v.partyId), ''); } },
     { k: 'contractId', label: t('contractNo'), type: 'select', options: rec.kind === 'receipt' ? contractOpts(rec.partyId) : [['', t('none')]] },
+    { k: 'invoiceId', label: t('invoice'), type: 'select', options: invOpts(rec.kind, rec.partyId) },
+    { k: 'glAccount', label: t('glAccount'), type: 'select', options: glOpts(a => a.role !== 'receivable' && a.role !== 'payable', t('auto')), help: t('glAccountHelp') },
+    { k: 'reconciled', label: t('reconciled'), type: 'check' },
     { k: 'note', label: t('description'), type: 'textarea', full: 1 }];
   const f = form(fields, rec, v => {
     if (!db.accounts.length) { toast(t('account') + ': ' + t('required'), true); return; }
     const rate = needRate(accCur(v.accountId), v.rate, v.date); if (!rate) return;
     const out = Object.assign({}, mv, v, { rate });
     if (out.kind === 'receipt' && out.contractId) { const k = byId('contracts', out.contractId); if (k && k.customerId !== out.partyId) out.contractId = ''; }
+    if (out.invoiceId) { const i = byId('invoices', out.invoiceId); if (!i || i.partnerId !== out.partyId) out.invoiceId = ''; }
+    if (!['other', 'expense', 'capital'].includes(out.kind)) out.glAccount = '';
     upsert('moves', out); toast(t('saved')); m.close(); rerender();
   });
   m = modal(mv.id ? t('edit') : t('newMove'), [!db.accounts.length ? h('p', { class: 'warn' }, t('accounts') + ': ' + t('empty')) : null, f,
@@ -716,7 +754,15 @@ function applyRules(list = db.moves.filter(m => m.kind === 'unassigned')) {
   let n = 0;
   for (const m of list) {
     const r = db.rules.find(r => r.keyword && (m.note || '').toLowerCase().includes(r.keyword.toLowerCase()));
-    if (r) { m.kind = r.kind; m.partyId = r.partyId || ''; n++; }
+    if (r) { m.kind = r.kind; m.partyId = r.partyId || ''; if (r.glAccount) m.glAccount = r.glAccount; n++; continue; }
+    // match a contract or an invoice whose number appears in the bank label (Odoo "match invoice" model)
+    if (m.dir === 'in') {
+      const note = (m.note || '').toUpperCase();
+      const k = db.contracts.find(k => k.no && k.no.length >= 4 && note.includes(String(k.no).toUpperCase()));
+      const i = !k && db.invoices.find(i => i.state === 'posted' && C.isSale(i) && i.no && note.includes(i.no.toUpperCase()));
+      if (k) { m.kind = 'receipt'; m.partyId = k.customerId; m.contractId = k.id; n++; }
+      else if (i) { m.kind = 'receipt'; m.partyId = i.partnerId; m.invoiceId = i.id; n++; }
+    }
   }
   save(); return n;
 }
@@ -746,6 +792,47 @@ function importStatement() {
   // put the account selector at the top of the dialog
   setTimeout(() => { const body = document.querySelector('dialog.modal:last-of-type .modal-body'); if (body) body.prepend(h('div', { class: 'field' }, h('label', null, t('account')), accSel)); }, 0);
 }
+// Bank reconciliation: tick the book lines that appear on the bank statement until the difference is zero.
+const recState = { acc: '', date: '', bal: '', picked: new Set() };
+function reconcileView() {
+  const acc = byId('accounts', recState.acc) || db.accounts.find(a => a.type === 'bank') || db.accounts[0];
+  if (!acc) return h('p', null, t('empty'));
+  recState.acc = acc.id;
+  if (!recState.date) recState.date = today();
+  const last = acc.lastStatement || null;
+  if (recState.bal === '') recState.bal = last ? last.balance : '';
+  const moves = db.moves.filter(m => m.accountId === acc.id && m.date <= recState.date).sort((a, b) => a.date < b.date ? -1 : 1);
+  const open = moves.filter(m => !m.reconciled);
+  const picked = recState.picked;
+  const recBal = () => (+acc.opening || 0) + sum(moves.filter(m => m.reconciled || picked.has(m.id)), m => (+m.amount) * (m.dir === 'in' ? 1 : -1));
+  const book = C.accountBalance(acc, recState.date);
+  const info = h('div', { class: 'kpis' });
+  const draw = () => {
+    const rb = recBal(), diff = (+recState.bal || 0) - rb;
+    info.replaceChildren(
+      h('div', { class: 'kpi' }, h('span', null, t('bookBalance')), h('strong', null, money(book, acc.cur))),
+      h('div', { class: 'kpi' }, h('span', null, t('reconciledBalance')), h('strong', null, money(rb, acc.cur))),
+      h('div', { class: 'kpi' }, h('span', null, t('difference')), h('strong', { class: Math.abs(diff) < 0.01 ? 'pos' : 'neg' }, money(diff, acc.cur))));
+  };
+  draw();
+  return h('div', null, h('p', { class: 'muted' }, t('recHelp')),
+    h('div', { class: 'row' }, h('select', { onchange: e => { recState.acc = e.target.value; recState.bal = ''; recState.picked.clear(); rerender(); } }, db.accounts.map(a => h('option', { value: a.id, selected: a.id === acc.id }, a.name))),
+      h('label', null, t('statementDate'), h('input', { type: 'date', value: recState.date, onchange: e => { recState.date = e.target.value; rerender(); } })),
+      h('label', null, t('statementBalance'), h('input', { type: 'number', step: 'any', value: recState.bal, oninput: e => { recState.bal = e.target.value; draw(); } })),
+      last ? h('span', { class: 'muted' }, t('lastStatement') + ': ' + fdate(last.date) + ' · ' + money(last.balance, acc.cur)) : null),
+    info,
+    table([{ label: '', nosort: 1, get: m => h('input', { type: 'checkbox', checked: picked.has(m.id), 'aria-label': t('reconciled'), onchange: e => { if (e.target.checked) picked.add(m.id); else picked.delete(m.id); draw(); } }) },
+      { label: t('date'), get: m => fdate(m.date), sort: m => m.date }, { label: t('type'), get: m => t('k_' + m.kind) }, { label: t('party'), get: m => partyName(m) }, { label: t('description'), get: m => m.note || '' },
+      { label: t('in'), num: 1, get: m => m.dir === 'in' ? money(m.amount, acc.cur) : '' }, { label: t('out'), num: 1, get: m => m.dir === 'out' ? money(m.amount, acc.cur) : '' }], open, { search: true }),
+    h('div', { class: 'row' }, h('button', { onclick: () => { open.forEach(m => picked.add(m.id)); rerender(); } }, t('selectAll')), h('span', { class: 'grow' }),
+      h('button', { class: 'primary', onclick: () => {
+        const diff = (+recState.bal || 0) - recBal();
+        if (Math.abs(diff) >= 0.01 && !confirm(t('recDiffConfirm', { diff: money(diff, acc.cur) }))) return;
+        for (const m of open) if (picked.has(m.id)) m.reconciled = true;
+        acc.lastStatement = { date: recState.date, balance: +recState.bal || 0 };
+        picked.clear(); save(); toast(t('saved')); rerender();
+      } }, '✔ ' + t('validateRec'))));
+}
 function liquidity() {
   const days = []; for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
   const rows = days.map(d => {
@@ -764,10 +851,12 @@ function rulesView() {
   const fill = () => partySel.replaceChildren(...partyOptions(kindSel.value).map(([v, l]) => h('option', { value: v }, l)));
   kindSel.onchange = fill; fill();
   const kw = h('input', { placeholder: 'SHELL, FAST GELEN …' });
+  const glSel = h('select', null, glOpts(a => G.isPL(a) || a.type === 'equity', t('auto')).map(([v, l]) => h('option', { value: v }, l)));
   return h('div', null, h('p', { class: 'muted' }, t('rulesHelp')),
-    h('div', { class: 'row' }, h('label', null, t('keyword'), kw), h('label', null, t('type'), kindSel), h('label', null, t('party'), partySel),
-      h('button', { class: 'primary', onclick: () => { if (!kw.value.trim()) return; upsert('rules', { keyword: kw.value.trim(), kind: kindSel.value, partyId: partySel.value }); rerender(); } }, '+ ' + t('add'))),
-    table([{ label: t('keyword'), get: r => r.keyword }, { label: t('type'), get: r => t('k_' + r.kind) }, { label: t('party'), get: r => partyName(r) },
+    h('div', { class: 'row' }, h('label', null, t('keyword'), kw), h('label', null, t('type'), kindSel), h('label', null, t('party'), partySel), h('label', null, t('glAccount'), glSel),
+      h('button', { class: 'primary', onclick: () => { if (!kw.value.trim()) return; upsert('rules', { keyword: kw.value.trim(), kind: kindSel.value, partyId: partySel.value, glAccount: ['other', 'expense', 'capital'].includes(kindSel.value) ? glSel.value : '' }); rerender(); } }, '+ ' + t('add'))),
+    h('p', { class: 'muted' }, t('refMatchHelp')),
+    table([{ label: t('keyword'), get: r => r.keyword }, { label: t('type'), get: r => t('k_' + r.kind) }, { label: t('party'), get: r => r.glAccount ? G.accLabel(r.glAccount) : partyName(r) },
       { label: '', nosort: 1, get: r => h('button', { class: 'small danger', onclick: () => { remove('rules', r.id); rerender(); } }, t('del')) }], db.rules));
 }
 
@@ -777,7 +866,8 @@ function rulesView() {
 const rState = { tab: 'pnl', from: '', to: '', acc: '' };
 export function reports() {
   if (!rState.from) { rState.from = db.settings.startDate > firstOfYear() ? db.settings.startDate : firstOfYear(); rState.to = today(); }
-  const tabs = [['pnl', t('pnl')], ['bs', t('balanceSheet')], ['ledger', t('ledger')], ['cf', t('cashflow')], ['cars', t('carCosts')]];
+  if (rState.tab === 'bs') rState.tab = 'pnl';
+  const tabs = [['pnl', t('pnlMgmt')], ['ledger', t('ledger')], ['cf', t('cashflow')], ['cars', t('carCosts')]];
   let content;
   const D = disp();
   if (rState.tab === 'pnl') {
@@ -785,10 +875,12 @@ export function reports() {
     const row = (l, v, cls) => h('tr', { class: cls || '' }, h('th', null, l), h('td', { class: 'num' }, money(v, D)));
     content = h('table', { class: 'kv report' }, h('tbody', null,
       h('tr', { class: 'head' }, h('th', { colspan: 2 }, t('revenue'))),
-      row(t('r_rent'), p.rent), row(t('r_extras'), p.extras), p.gain ? row(t('r_sale'), p.gain) : null, row(t('total'), p.revenue, 'sub'),
+      row(t('r_rent'), p.rent), row(t('r_extras'), p.extras), p.other ? row(t('r_other'), p.other) : null, p.gain ? row(t('r_sale'), p.gain) : null, row(t('total'), p.revenue, 'sub'),
       h('tr', { class: 'head' }, h('th', { colspan: 2 }, t('expenses'))),
       ...Object.entries(p.cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(t('c_' + k), -v)), row(t('depreciation'), -p.depr), row(t('total'), -p.expenses, 'sub'),
-      row(t('netProfit'), p.net, 'total'), row(t('investorShareExp'), -p.investors), row(t('companyNet'), p.company, 'total')));
+      p.fx ? row(t('fxRealised'), p.fx) : null, p.adj ? row(t('adjustments'), p.adj) : null,
+      row(t('netProfit'), p.net, 'total'), row(t('investorShareExp'), -p.investors), row(t('companyNet'), p.company, 'total')),
+      h('caption', { class: 'no-print' }, h('a', { href: '#ledger' }, t('accReportsLink') + ' →')));
   } else if (rState.tab === 'bs') {
     const d = rState.to;
     const cashB = sum(db.accounts, a => C.accountBase(a, d));
@@ -842,7 +934,7 @@ export function reports() {
     { foot: [t('total'), ...cats.map(k => money(sum(rows, r => r[k] || 0), D, 1)), money(sum(rows, r => r.total), D, 1)] });
   }
   return h('div', { class: 'stack' },
-    toolbar(h('h1', null, t('nav_reports')), h('span', { class: 'grow' }), displayToggle(), printBtn()),
+    toolbar(h('h1', null, t('nav_reports')), h('span', { class: 'grow' }), h('a', { class: 'btn', href: '#ledger' }, t('nav_ledger') + ' →'), displayToggle(), printBtn()),
     h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, l]) => h('button', { role: 'tab', 'aria-selected': rState.tab === k, class: rState.tab === k ? 'on' : '', onclick: () => { rState.tab = k; rerender(); } }, l))),
     card(null, h('div', { class: 'row no-print' }, rState.tab === 'bs' ? h('label', null, t('asOf'), h('input', { type: 'date', value: rState.to, onchange: e => { rState.to = e.target.value; rerender(); } })) : periodPicker(rState, rerender)),
       printable(h('div', null, h('div', { class: 'st-head' }, h('div', null, h('h2', null, db.settings.company), h('div', null, tabs.find(x => x[0] === rState.tab)[1])),
@@ -917,6 +1009,7 @@ export function settings() {
       h('button', { onclick: () => { if (confirm(t('confirmDemo'))) { loadDemo(); toast(t('demoLoaded')); rerender(); } } }, t('loadDemo')),
       h('span', { class: 'grow' }),
       h('button', { class: 'danger', onclick: () => { if (confirm(t('confirmReset'))) { reset(); rerender(); } } }, t('resetData')))),
+    card(t('nav_accounting'), h('p', null, t('accSetupHelp')), h('a', { class: 'btn', href: '#accounting' }, t('nav_accounting') + ' →')),
     card(t('eganice'), h('p', null, t('eganiceNote'))),
     card(t('brandGuide'), h('a', { class: 'btn', href: 'brand.html', target: '_blank' }, t('brandGuide') + ' ↗')));
 }

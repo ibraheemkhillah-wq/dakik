@@ -85,7 +85,7 @@ export function form(fields, rec, onSubmit, { submitLabel } = {}) {
   el.addEventListener('submit', e => {
     e.preventDefault();
     for (const f of fields) if (f.req && inputs[f.k] && !inputs[f.k].value) { inputs[f.k].focus(); toast(t('required') + ': ' + f.label, true); return; }
-    onSubmit(read());
+    try { onSubmit(read()); } catch (err) { if (!err.locked) throw err; }
   });
   el.inputs = inputs; el.read = read;
   return el;

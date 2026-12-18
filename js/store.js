@@ -4,15 +4,17 @@
 // currency and a `rate` = how many units of that currency equal 1 USD on its date
 // (USD = 1, TRY ≈ 42.5, EUR ≈ 0.86). Dollar value = amount / rate.
 import { CLOUD_DEFAULT } from './config.js';
+import { seedAccounting } from './coa.js';
 
-const COLLECTIONS = ['accounts', 'customers', 'suppliers', 'investors', 'cars', 'contracts', 'bills', 'moves', 'rules'];
+const COLLECTIONS = ['accounts', 'customers', 'suppliers', 'investors', 'cars', 'contracts', 'bills', 'moves', 'rules',
+  'coa', 'taxes', 'terms', 'entries', 'invoices', 'assets', 'loans', 'budgets', 'analytic', 'audit'];
 export const BASE = 'USD';
 export const CURS = ['USD', 'TRY', 'EUR'];
 export const SYM = { TRY: '₺', USD: '$', EUR: '€' };
 export const BILL_CATS = ['maintenance', 'insurance', 'fuel', 'hgs', 'cleaning', 'tax', 'rent', 'salary', 'admin', 'other'];
 export const EXTRAS = ['hgs', 'cleaning', 'km', 'insurance', 'other'];
 export const ACC_TYPES = ['cash', 'bank', 'card', 'employee'];
-export const MOVE_KINDS = ['receipt', 'supplier', 'investor', 'expense', 'transfer', 'capital', 'other', 'unassigned'];
+export const MOVE_KINDS = ['receipt', 'supplier', 'investor', 'expense', 'transfer', 'capital', 'loan', 'other', 'unassigned'];
 
 function blank() {
   const d = { settings: { company: 'Call & Rent', startDate: '2026-06-30', display: 'USD' }, rates: {} };
@@ -23,19 +25,55 @@ function normalize(d) {
   const out = Object.assign(blank(), d);
   out.settings = Object.assign(blank().settings, d && d.settings);
   for (const c of COLLECTIONS) if (!Array.isArray(out[c])) out[c] = [];
-  return out;
+  return seedAccounting(out);
 }
 
-export let db = blank();
+export let db = seedAccounting(blank());
+// Data version: bumped on every change, so derived results (ledger, schedules) can be cached.
+export let ver = 0;
+export const touch = () => { ver++; };
 export const today = () => new Date().toISOString().slice(0, 10);
 export function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 export function byId(coll, id) { return id ? db[coll].find(x => x.id === id) : undefined; }
+// A guard (set by the accounting layer) can refuse a change, e.g. inside a locked period.
+let guard = null;
+export function setGuard(f) { guard = f; }
+function check(coll, rec, old) {
+  const msg = guard && guard(coll, rec, old);
+  if (msg) { const e = new Error(msg); e.locked = true; throw e; }
+}
 export function upsert(coll, rec) {
+  const old = rec.id ? db[coll].find(x => x.id === rec.id) : null;
+  check(coll, rec, old);
   if (!rec.id) { rec.id = uid(); db[coll].push(rec); }
   else { const i = db[coll].findIndex(x => x.id === rec.id); if (i >= 0) db[coll][i] = rec; else db[coll].push(rec); }
+  logAudit(coll, old ? 'edit' : 'create', old, rec);
   save(); return rec;
 }
-export function remove(coll, id) { db[coll] = db[coll].filter(x => x.id !== id); save(); }
+export function remove(coll, id) {
+  const old = db[coll].find(x => x.id === id);
+  if (old) check(coll, null, old);
+  db[coll] = db[coll].filter(x => x.id !== id);
+  if (old) logAudit(coll, 'delete', old, null);
+  save();
+}
+
+// Audit trail: who changed what and when (kept with the company data, never edited).
+const AUDITED = new Set(['contracts', 'bills', 'moves', 'invoices', 'entries', 'cars', 'assets', 'loans', 'coa', 'taxes', 'accounts', 'customers', 'suppliers', 'investors', 'settings']);
+export function logAudit(coll, act, before, after) {
+  if (!AUDITED.has(coll)) return;
+  const ch = {};
+  if (act === 'edit' || act === 'settings') {
+    for (const k of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
+      const a = JSON.stringify(before ? before[k] : undefined), b = JSON.stringify(after ? after[k] : undefined);
+      if (a !== b) ch[k] = [before ? before[k] : null, after ? after[k] : null];
+    }
+    if (!Object.keys(ch).length) return;
+  } else if (act === 'delete') Object.assign(ch, { _: [before, null] });
+  const doc = (after || before || {});
+  db.audit.push({ id: uid(), at: new Date().toISOString(), user: sync.user ? sync.user.email : 'local', coll, doc: doc.id || coll,
+    label: doc.no || doc.name || doc.plate || doc.ref || doc.code || doc.date || '', act, ch });
+}
 
 // UI preferences that belong to this device, not to the shared company data.
 export const prefs = Object.assign({ lang: 'ar', display: 'USD' }, JSON.parse(localStorage.getItem('dakik.prefs') || '{}'));
@@ -85,7 +123,7 @@ function writeCache() {
 
 // Called after every change: caches locally and sends what changed to the cloud.
 export function save() {
-  ratesChanged();
+  ratesChanged(); touch();
   if (sync.mode === 'cloud') {
     const now = snapshot(db);
     for (const [k, json] of now) if (snap.get(k) !== json) {
@@ -143,7 +181,7 @@ export async function pull() {
   db = normalize(fromRows([...merged.values()]));
   snap = snapshot(fromRows(rows));
   for (const k of pending.keys()) snap.delete(k); // force resend of still-pending rows
-  ratesChanged(); writeCache(); notify(true);
+  ratesChanged(); touch(); writeCache(); notify(true);
 }
 
 function applyRemote(row) {
@@ -159,7 +197,7 @@ function applyRemote(row) {
     else if (i >= 0) list[i] = row.data; else list.push(row.data);
   }
   if (json === undefined) snap.delete(k); else snap.set(k, json);
-  ratesChanged(); writeCache(); notify(true);
+  ratesChanged(); touch(); writeCache(); notify(true);
 }
 
 export function cloudClient() { return client; }
@@ -170,7 +208,7 @@ export async function start() {
   if (!cfg || !window.supabase) {
     sync.mode = 'local';
     db = normalize(JSON.parse(localStorage.getItem('dakik.local') || 'null') || {});
-    setState(); return 'local';
+    touch(); setState(); return 'local';
   }
   sync.mode = 'cloud';
   if (!client) client = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -181,7 +219,7 @@ export async function start() {
 async function afterLogin(user) {
   sync.user = { id: user.id, email: user.email };
   // instant start from this device's cache, then refresh from the cloud
-  db = normalize(JSON.parse(localStorage.getItem(cacheKey()) || 'null') || {});
+  db = normalize(JSON.parse(localStorage.getItem(cacheKey()) || 'null') || {}); touch();
   pending = new Map((JSON.parse(localStorage.getItem(pendKey()) || '[]')).map(r => [r.coll + '|' + r.id, r]));
   snap = snapshot(db); for (const k of pending.keys()) snap.delete(k);
   const { data: me, error } = await client.from('members').select('user_id').eq('user_id', user.id).maybeSingle();
@@ -209,7 +247,7 @@ export async function updatePassword(password) {
 export async function signOut() {
   await flush();
   if (client) await client.auth.signOut();
-  sync.user = null; db = blank(); snap = new Map(); pending = new Map();
+  sync.user = null; db = seedAccounting(blank()); touch(); snap = new Map(); pending = new Map();
 }
 
 // Copy all data of this device (local mode) into the cloud account.
@@ -220,7 +258,7 @@ export function uploadLocal() {
   return pending.size;
 }
 export function replaceAll(data) { db = normalize(data); save(); notify(true); }
-export function reset() { db = blank(); save(); notify(true); }
+export function reset() { db = normalize({}); save(); notify(true); }
 
 // ---------------------------------------------------------------- exchange rates
 // db.rates[date] = { TRY: lira per 1 USD, EUR: euros per 1 USD, manual?: true }
