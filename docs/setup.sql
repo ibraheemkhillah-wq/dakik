@@ -31,11 +31,11 @@ alter table public.members enable row level security;
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.records to authenticated;
 grant select on public.members to authenticated;
-grant execute on function public.is_member() to authenticated;
 
 create or replace function public.is_member() returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.members where user_id = auth.uid())
 $$;
+grant execute on function public.is_member() to authenticated;
 
 drop policy if exists "members read own row" on public.members;
 create policy "members read own row" on public.members for select to authenticated using (user_id = auth.uid());
