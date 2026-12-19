@@ -37,7 +37,7 @@ async function get(url) {
     } catch (e) { /* retry */ }
     await new Promise(r => setTimeout(r, 1500 * (i + 1)));
   }
-  return null;
+  return undefined; // network trouble: try again next run
 }
 
 async function main() {
@@ -55,7 +55,7 @@ async function main() {
     const y = d.getUTCFullYear(), m = pad(d.getUTCMonth() + 1), dd = pad(d.getUTCDate());
     const xml = await get(`https://www.tcmb.gov.tr/kurlar/${y}${m}/${dd}${m}${y}.xml`);
     const q = xml && parse(xml);
-    if (q) { data[q.date] = q.rate; added++; } else skip.add(k); // holiday: remember, don't ask again
+    if (q) { data[q.date] = q.rate; added++; } else if (xml === null && Date.now() - d > 7 * 864e5) skip.add(k); // no bulletin (holiday): remember
   }
   data._none = [...skip].sort();
   const out = Object.fromEntries(Object.keys(data).sort().map(k => [k, data[k]]));
