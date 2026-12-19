@@ -58,8 +58,9 @@ function periodPicker(state, onChange) {
     h('label', null, t('to'), h('input', { type: 'date', value: state.to, onchange: e => { state.to = e.target.value; onChange(); } })));
 }
 function displayToggle() {
-  return h('div', { class: 'seg', role: 'group', 'aria-label': t('showIn') }, CURS.map(c =>
-    h('button', { class: disp() === c ? 'on' : '', onclick: () => { prefs.display = c; savePrefs(); rerender(); } }, SYM[c] + ' ' + c)));
+  return h('div', { class: 'row tight' }, h('div', { class: 'seg', role: 'group', 'aria-label': t('showIn') }, CURS.map(c =>
+    h('button', { class: disp() === c ? 'on' : '', onclick: () => { prefs.display = c; savePrefs(); rerender(); } }, SYM[c] + ' ' + c))),
+  disp() !== BASE ? h('label', { class: 'check', title: t('fx_atTodayHelp') }, h('input', { type: 'checkbox', checked: !!prefs.atToday, onchange: e => { prefs.atToday = e.target.checked; savePrefs(); rerender(); } }), ' ' + t('fx_atToday')) : null);
 }
 
 // =====================================================================
@@ -982,6 +983,10 @@ export function rates() {
       h('div', { class: 'kpi' }, h('span', null, '1 $ = ₺'), h('strong', null, num(last.TRY || 0)), h('small', null, fdate(ds[0]))),
       h('div', { class: 'kpi' }, h('span', null, '1 $ = €'), h('strong', null, (last.EUR || 0).toFixed(4)), h('small', null, fdate(ds[0]))),
       h('div', { class: 'kpi' }, h('span', null, '1 € = ₺'), h('strong', null, num(last.EUR ? last.TRY / last.EUR : 0)), h('small', null, fdate(ds[0])))) : null,
+    card(null, h('p', null, badge(t('fx_source') + ': ' + t('fx_src_' + (last ? last.src || (last.manual ? 'manual' : 'ecb') : 'none')), last && last.src === 'tcmb' ? 'ok' : 'warn')),
+      h('p', { class: 'muted' }, t('fx_help')),
+      h('div', { class: 'row' }, h('strong', null, t('fx_type') + ':'), h('div', { class: 'seg' }, ['buy', 'sell'].map(k => h('button', { class: (db.settings.rateType || 'buy') === k ? 'on' : '',
+        onclick: async () => { db.settings.rateType = k; for (const d in db.rates) if (db.rates[d].src === 'tcmb') delete db.rates[d]; save(); try { await fetchRates('2000-01-01'); } catch (e) { toast(t('ratesFailed'), true); } rerender(); } }, t('fx_' + k)))))),
     card(null, h('p', { class: 'muted' }, t('ratesHelp')),
       h('div', { class: 'row' }, h('strong', null, t('addRate') + ':'), h('label', null, t('date'), d), h('label', null, '1 $ = ₺', tr), h('label', null, '1 $ = €', eu),
         h('button', { onclick: () => {
@@ -991,7 +996,7 @@ export function rates() {
         } }, t('save')))),
     card(null, table([{ label: t('date'), get: x => fdate(x), sort: x => x }, { label: '1 $ = ₺', num: 1, get: x => num(db.rates[x].TRY || 0) },
       { label: '1 $ = €', num: 1, get: x => (db.rates[x].EUR || 0).toFixed(4) }, { label: '1 € = ₺', num: 1, get: x => num(db.rates[x].EUR ? db.rates[x].TRY / db.rates[x].EUR : 0) },
-      { label: '', get: x => db.rates[x].manual ? badge('TCMB / ✍', 'info') : '' }], ds)));
+      { label: t('fx_source'), get: x => db.rates[x].manual ? badge(t('fx_src_manual'), 'warn') : badge(t('fx_src_' + (db.rates[x].src || 'ecb')), db.rates[x].src === 'tcmb' ? 'ok' : '') }], ds)));
 }
 
 // =====================================================================

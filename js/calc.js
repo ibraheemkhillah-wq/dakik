@@ -1,7 +1,7 @@
 // Financial calculations. The company currency is the US dollar: every document is
 // valued in dollars at its own rate (amount / rate). Other currencies are shown by
 // converting each dollar value at the rate of its own date.
-import { db, rateOn, today, EXTRAS, BASE, ver } from './store.js';
+import { db, rateOn, today, EXTRAS, BASE, ver, prefs } from './store.js';
 
 const n = v => Number(v) || 0;
 export const rateOf = (doc, date) => n(doc.rate) || rateOn(doc.cur || BASE, date || doc.date);
@@ -21,7 +21,8 @@ export const get = (coll, id) => id ? index(coll).get(id) : undefined;
 // Convert a dollar value dated `date` into the display currency.
 export function conv(v, date, display) {
   if (!display || display === BASE) return v;
-  return v * (rateOn(display, date || today()) || 0);
+  // prefs.atToday: show every amount at today's rate instead of the rate of its own day
+  return v * (rateOn(display, prefs.atToday ? today() : (date || today())) || 0);
 }
 
 // ---------- dates ----------

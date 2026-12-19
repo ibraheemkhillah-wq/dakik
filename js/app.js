@@ -149,10 +149,12 @@ function boot2() {
   window.addEventListener('hashchange', render);
   // refresh exchange rates once a day
   (async () => {
-    const last = Object.keys(db.rates).sort().pop();
-    if (last === today() || localStorage.getItem('dakik.ratesTried') === today()) return;
-    localStorage.setItem('dakik.ratesTried', today());
-    try { const n = await fetchRates(last || db.settings.startDate); if (n) render(); } catch (e) { console.warn('rates', e); }
+    // every 3 hours at most: the TCMB bulletin comes out at 15:30 Istanbul time
+    const tried = Number(localStorage.getItem('dakik.ratesAt')) || 0;
+    if (Date.now() - tried < 3 * 36e5) return;
+    localStorage.setItem('dakik.ratesAt', String(Date.now()));
+    const ds = Object.keys(db.rates).filter(d => db.rates[d].src === 'tcmb').sort();
+    try { const n = await fetchRates(ds.length ? ds[ds.length - 1] : db.settings.startDate); if (n) render(); } catch (e) { console.warn('rates', e); }
   })();
 }
 

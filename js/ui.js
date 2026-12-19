@@ -1,6 +1,6 @@
 // Small UI toolkit: element builder, formatting, dialogs, tables, forms, chart, file reading.
 import { t, getLang } from './i18n.js';
-import { SYM } from './store.js';
+import { SYM, CURS, BASE, rateOn, today } from './store.js';
 
 export function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -100,6 +100,21 @@ export function form(fields, rec, onSubmit, { submitLabel } = {}) {
     for (const f of fields) if (f.req && inputs[f.k] && !inputs[f.k].value) { if (bar && f.tab) [...bar.children].find(b => b.dataset.t === f.tab).click(); inputs[f.k].focus(); toast(t('required') + ': ' + f.label, true); return; }
     try { onSubmit(read()); } catch (err) { if (!err.locked) throw err; }
   });
+  // Forms with an amount and a currency show what it is worth in the other currencies.
+  if (inputs.amount && inputs.cur) {
+    const out = h('small', { class: 'equiv' });
+    const paint = () => {
+      const a = Number(inputs.amount.value), cur = inputs.cur.value || BASE;
+      const date = (inputs.date || inputs.start || {}).value || today();
+      const r = cur === BASE ? 1 : Number(inputs.rate && inputs.rate.value) || rateOn(cur, date);
+      if (!a || !r) { out.textContent = ''; return; }
+      const usd = a / r;
+      out.textContent = '≈ ' + CURS.filter(c => c !== cur).map(c => { const rc = rateOn(c, date); return rc ? SYM[c] + ' ' + nf.format(usd * rc) : ''; }).filter(Boolean).join(' · ');
+    };
+    inputs.amount.parentNode.append(out);
+    for (const k of ['amount', 'cur', 'rate', 'date', 'start']) if (inputs[k]) { inputs[k].addEventListener('input', paint); inputs[k].addEventListener('change', paint); }
+    paint();
+  }
   el.inputs = inputs; el.read = read;
   return el;
 }

@@ -310,3 +310,4 @@ label.check { display: inline-flex; align-items: center; gap: 6px; }
 .form-tabs { margin: -4px 0 14px; }
 .badges { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 td.nowrap, th.nowrap { white-space: nowrap; }
+.equiv { color: var(--accent); font-weight: 500; }

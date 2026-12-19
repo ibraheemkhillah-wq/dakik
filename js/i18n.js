@@ -164,7 +164,7 @@ const T = {
   asOf: ['بتاريخ', 'Tarih itibarıyla', 'As of'], usdNote: ['محوّلة من الدولار بسعر صرف تاريخ كل عملية', 'Her işlemin kendi tarihindeki kurla dolardan çevrilmiştir', 'Converted from dollars at each transaction\'s own date rate'],
   inflow: ['الوارد', 'Giriş', 'Inflow'], outflow: ['الصادر', 'Çıkış', 'Outflow'],
   // rates
-  ratesHelp: ['العملة الرئيسية هي الدولار. الأسعار (كم ليرة وكم يورو مقابل الدولار) تُحدَّث يومياً تلقائياً من البنك المركزي الأوروبي. يمكنك إدخال سعر البنك المركزي التركي يدوياً لأي يوم، ويمكن تعديل السعر في أي عملية.', 'Ana para birimi dolardır. Kurlar (1 dolar kaç TL ve kaç euro) her gün Avrupa Merkez Bankası\'ndan otomatik güncellenir. Herhangi bir gün için TCMB kurunu elle girebilir, her işlemde kuru değiştirebilirsiniz.', 'The main currency is the dollar. Rates (lira and euros per dollar) update daily from the European Central Bank. You can enter the Turkish Central Bank rate by hand for any day, and override the rate on any entry.'],
+  ratesHelp: ['إدخال سعر يدوي (اختياري): لو بدك سعراً مختلفاً ليوم معيّن. السعر اليدوي لا يُستبدل بالتحديث التلقائي.', 'Elle kur (isteğe bağlı): belirli bir gün için farklı kur gerekiyorsa. Elle girilen kur otomatik güncellemeyle değişmez.', 'Manual rate (optional): if you need a different rate for a given day. Manual rates are never replaced by the automatic update.'],
   updateRates: ['تحديث الأسعار الآن', 'Kurları şimdi güncelle', 'Update rates now'],
   ratesUpdated: ['تم تحديث {n} يوم', '{n} gün güncellendi', '{n} days updated'],
   ratesFailed: ['تعذّر جلب الأسعار. أدخلها يدوياً.', 'Kurlar alınamadı. Elle girin.', 'Could not fetch rates. Enter them by hand.'],

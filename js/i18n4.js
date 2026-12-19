@@ -62,4 +62,14 @@ export const T4 = {
   v_importDone: ['أُضيفت {n} سيارة وتحدّثت {u}', '{n} araç eklendi, {u} güncellendi', '{n} added, {u} updated'],
   v_egCreated: ['تاريخ التسجيل في Eganis', 'Kayıt tarihi', 'Created (Eganis)'], v_egCreatedBy: ['أنشأه', 'Oluşturan', 'Created by'],
   v_egUpdated: ['تاريخ آخر تعديل', 'Güncelleme tar.', 'Updated'], v_egUpdatedBy: ['آخر من عدّل', 'Son güncelleyen', 'Updated by'],
+  // exchange rates
+  fx_atToday: ['بسعر اليوم', 'Bugünkü kurla', 'At today\'s rate'],
+  fx_atTodayHelp: ['يحوّل كل المبالغ بسعر صرف اليوم بدل سعر يوم كل عملية', 'Tüm tutarları her işlemin kendi günü yerine bugünkü kurla çevirir', 'Converts every amount at today\'s rate instead of the rate of its own day'],
+  fx_source: ['مصدر الأسعار', 'Kur kaynağı', 'Rate source'],
+  fx_src_tcmb: ['البنك المركزي التركي (TCMB)', 'TCMB', 'Central Bank of Türkiye (TCMB)'], fx_src_ecb: ['البنك المركزي الأوروبي (احتياطي)', 'Avrupa Merkez Bankası (yedek)', 'ECB (fallback)'],
+  fx_src_manual: ['يدوي', 'Elle', 'Manual'], fx_src_none: ['لا يوجد بعد', 'Henüz yok', 'None yet'],
+  fx_type: ['نوع السعر', 'Kur türü', 'Rate type'], fx_buy: ['شراء العملة (Döviz alış)', 'Döviz alış', 'Forex buying'], fx_sell: ['بيع العملة (Döviz satış)', 'Döviz satış', 'Forex selling'],
+  fx_help: ['الأسعار تُسحب تلقائياً كل يوم عمل من نشرة البنك المركزي التركي (تصدر 15:30 بتوقيت إسطنبول)، ولا تحتاج إدخالاً يدوياً. كل عملية تُسجَّل بعملتها (₺ أو $ أو €) ويُحفظ معها سعر يومها تلقائياً، والتقارير تتحوّل لأي عملة بضغطة. أيام العطل تأخذ آخر سعر صادر. السعر اليدوي (إن أدخلته) لا يُستبدل.',
+    'Kurlar her iş günü TCMB bülteninden (İstanbul saatiyle 15:30) otomatik alınır, elle giriş gerekmez. Her işlem kendi para biriminde (₺, $ veya €) kaydedilir ve o günün kuru otomatik saklanır; raporlar tek tıkla istenen para birimine çevrilir. Tatil günleri son yayımlanan kuru kullanır. Elle girilen kur değiştirilmez.',
+    'Rates are taken automatically every working day from the Central Bank of Türkiye bulletin (15:30 Istanbul time) — no typing needed. Each entry is recorded in its own currency (₺, $ or €) with that day\'s rate saved automatically, and reports switch currency in one click. Holidays use the last published rate. Rates you type in by hand are never replaced.'],
 };

@@ -282,16 +282,35 @@ export function setRate(date, values) {
   db.rates[date] = Object.assign({}, db.rates[date], values, { manual: true });
   save();
 }
-// Daily ECB reference rates via Frankfurter (free, no key, allows browser requests).
+// Daily rates. First choice: the Turkish central bank (TCMB) bulletin, collected every working day by
+// a scheduled GitHub Action into data/rates-tcmb.json (served with the site). Fallback: ECB rates via
+// Frankfurter. Rates typed in by hand are never overwritten. settings.rateType: 'buy' (döviz alış) | 'sell'.
 export async function fetchRates(from) {
   const start = from || db.settings.startDate || today();
-  const res = await fetch(`https://api.frankfurter.app/${start}..?from=USD&to=TRY,EUR`);
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const j = await res.json();
-  let n = 0;
-  for (const [d, r] of Object.entries(j.rates || {})) {
-    if (db.rates[d] && db.rates[d].manual) continue;
-    db.rates[d] = { TRY: r.TRY, EUR: r.EUR }; n++;
+  let n = 0, got = false;
+  try {
+    const res = await fetch('data/rates-tcmb.json?d=' + Date.now(), { cache: 'no-store' });
+    if (res.ok) {
+      const j = await res.json(), sell = db.settings.rateType === 'sell';
+      for (const [d, r] of Object.entries(j)) {
+        if (d[0] === '_' || !r || !r.TRY) continue;
+        got = true;
+        if (d < start && db.rates[d] && db.rates[d].src === 'tcmb') continue;
+        const cur = db.rates[d];
+        if (cur && cur.manual) continue;
+        const v = { TRY: sell ? r.TRYs || r.TRY : r.TRY, EUR: sell ? r.EURs || r.EUR : r.EUR, src: 'tcmb' };
+        if (!cur || cur.TRY !== v.TRY || cur.EUR !== v.EUR || cur.src !== 'tcmb') { db.rates[d] = v; n++; }
+      }
+    }
+  } catch (e) { console.warn('tcmb', e); }
+  if (!got) {
+    const res = await fetch(`https://api.frankfurter.app/${start}..?from=USD&to=TRY,EUR`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    for (const [d, r] of Object.entries(j.rates || {})) {
+      if (db.rates[d] && (db.rates[d].manual || db.rates[d].src === 'tcmb')) continue;
+      db.rates[d] = { TRY: r.TRY, EUR: r.EUR, src: 'ecb' }; n++;
+    }
   }
   if (n) save();
   return n;
