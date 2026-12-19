@@ -7,7 +7,7 @@ import { CLOUD_DEFAULT } from './config.js';
 import { seedAccounting } from './coa.js';
 
 const COLLECTIONS = ['accounts', 'customers', 'suppliers', 'investors', 'cars', 'contracts', 'bills', 'moves', 'rules',
-  'coa', 'taxes', 'terms', 'entries', 'invoices', 'assets', 'loans', 'budgets', 'analytic', 'audit', 'checks', 'recurring', 'batches'];
+  'coa', 'taxes', 'terms', 'entries', 'invoices', 'assets', 'loans', 'budgets', 'analytic', 'audit', 'checks', 'recurring', 'batches', 'carlogs'];
 export const BASE = 'USD';
 export const CURS = ['USD', 'TRY', 'EUR'];
 export const SYM = { TRY: '₺', USD: '$', EUR: '€' };
@@ -59,7 +59,7 @@ export function remove(coll, id) {
 }
 
 // Audit trail: who changed what and when (kept with the company data, never edited).
-const AUDITED = new Set(['checks', 'recurring', 'batches', 'contracts', 'bills', 'moves', 'invoices', 'entries', 'cars', 'assets', 'loans', 'coa', 'taxes', 'accounts', 'customers', 'suppliers', 'investors', 'settings']);
+const AUDITED = new Set(['carlogs', 'checks', 'recurring', 'batches', 'contracts', 'bills', 'moves', 'invoices', 'entries', 'cars', 'assets', 'loans', 'coa', 'taxes', 'accounts', 'customers', 'suppliers', 'investors', 'settings']);
 export function logAudit(coll, act, before, after) {
   if (!AUDITED.has(coll)) return;
   const ch = {};

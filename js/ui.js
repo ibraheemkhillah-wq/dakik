@@ -57,20 +57,33 @@ export function modal(title, body, { wide, onClose } = {}) {
 export function form(fields, rec, onSubmit, { submitLabel } = {}) {
   const inputs = {};
   const rows = fields.map(f => {
-    if (f.type === 'section') return h('h3', { class: 'form-section' }, f.label);
+    if (f.type === 'section') return h('h3', { class: 'form-section', 'data-tab': f.tab || null }, f.label);
     let input;
     const v = rec[f.k] ?? '';
     if (f.type === 'select') {
       input = h('select', { name: f.k }, (f.options || []).map(([val, lab]) => h('option', { value: val, selected: String(val) === String(v) }, lab)));
     } else if (f.type === 'textarea') input = h('textarea', { name: f.k, rows: 2 }, v);
     else if (f.type === 'check') input = h('input', { type: 'checkbox', name: f.k, checked: !!v });
+    else if (f.type === 'combo') { // free text with suggestions
+      const lid = 'dl_' + f.k + Math.random().toString(36).slice(2, 6);
+      input = h('input', { name: f.k, type: 'text', value: v, list: lid, autocomplete: 'off' });
+      input._dl = h('datalist', { id: lid }, [...new Set((f.options || []).filter(Boolean))].map(o => h('option', { value: o })));
+    }
     else input = h('input', { name: f.k, type: f.type || 'text', value: v, step: f.type === 'number' ? (f.step || 'any') : undefined, required: f.req, inputmode: f.type === 'number' ? 'decimal' : undefined });
     if (f.req) input.required = true;
     inputs[f.k] = input;
     const id = 'f_' + f.k + Math.random().toString(36).slice(2, 6); input.id = id;
-    return h('div', { class: 'field' + (f.full ? ' full' : '') }, h('label', { for: id }, f.label, f.req ? ' *' : ''), input, f.help ? h('small', null, f.help) : null);
+    return h('div', { class: 'field' + (f.full ? ' full' : ''), 'data-tab': f.tab || null }, h('label', { for: id }, f.label, f.req ? ' *' : ''), input, input._dl || null, f.help ? h('small', null, f.help) : null);
   });
-  const el = h('form', { class: 'form', novalidate: true },
+  // Fields may carry `tab`: the form then shows a tab bar and one group at a time.
+  const tabs = [...new Set(fields.map(f => f.tab).filter(Boolean))];
+  let bar = null;
+  if (tabs.length > 1) {
+    const show = tb => { for (const r of rows) r.style.display = !r.dataset.tab || r.dataset.tab === tb ? '' : 'none'; for (const b of bar.children) b.classList.toggle('on', b.dataset.t === tb); };
+    bar = h('div', { class: 'tabs form-tabs' }, tabs.map(tb => h('button', { type: 'button', 'data-t': tb, onclick: () => show(tb) }, tb)));
+    show(tabs[0]);
+  }
+  const el = h('form', { class: 'form', novalidate: true }, bar,
     h('div', { class: 'grid' }, rows),
     h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'primary' }, submitLabel || t('save'))));
   const read = () => {
@@ -84,7 +97,7 @@ export function form(fields, rec, onSubmit, { submitLabel } = {}) {
   for (const f of fields) if (f.onchange && inputs[f.k]) inputs[f.k].addEventListener('change', () => f.onchange(read(), inputs));
   el.addEventListener('submit', e => {
     e.preventDefault();
-    for (const f of fields) if (f.req && inputs[f.k] && !inputs[f.k].value) { inputs[f.k].focus(); toast(t('required') + ': ' + f.label, true); return; }
+    for (const f of fields) if (f.req && inputs[f.k] && !inputs[f.k].value) { if (bar && f.tab) [...bar.children].find(b => b.dataset.t === f.tab).click(); inputs[f.k].focus(); toast(t('required') + ': ' + f.label, true); return; }
     try { onSubmit(read()); } catch (err) { if (!err.locked) throw err; }
   });
   el.inputs = inputs; el.read = read;

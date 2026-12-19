@@ -307,3 +307,6 @@ button.big { padding: 12px; justify-content: center; font-size: 15px; border-rad
 label.check { display: inline-flex; align-items: center; gap: 6px; }
 .report caption { caption-side: bottom; text-align: start; padding-top: 10px; }
 .report table.kv { width: 100%; max-width: 980px; }
+.form-tabs { margin: -4px 0 14px; }
+.badges { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+td.nowrap, th.nowrap { white-space: nowrap; }

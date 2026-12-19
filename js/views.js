@@ -6,6 +6,7 @@ import * as C from './calc.js';
 import { h, num, money, pct, fdate, monthName, monthShort, toast, modal, form, table, badge, barChart, readSheet, parseDate, parseAmount, download } from './ui.js';
 import { registerPayment, invoiceForm } from './acct.js';
 import { recurringDue } from './recurring.js';
+import { carInfoFields, carStatus, dueBadges, fleetDue, carTabs, importEganisCars } from './fleet.js';
 import * as G from './gl.js';
 
 const disp = () => prefs.display || BASE;
@@ -91,6 +92,7 @@ export function dashboard() {
   return h('div', { class: 'stack' },
     toolbar(h('h1', null, t('nav_dashboard')), h('span', { class: 'grow' }), displayToggle()),
     recDue ? h('a', { class: 'banner', href: '#recurring' }, '⏰ ' + t('r_dueBanner', { n: recDue })) : null,
+    fleetDue() ? h('a', { class: 'banner', href: '#cars' }, '🚗 ' + t('v_dueBanner', { n: fleetDue() })) : null,
     h('div', { class: 'kpis' },
       kpi(t('kpi_revenue'), M(p.revenue, 1), monthName(today().slice(0, 7))),
       kpi(t('kpi_profit'), M(p.company, 1), t('companyNet')),
@@ -378,25 +380,26 @@ export function cars(param) {
   if (param) { const c = byId('cars', param); if (c) setTimeout(() => carView(c), 0); }
   const rows = db.cars.map(c => ({ c, r: C.carCard(c, null, today(), cv) }));
   return h('div', { class: 'stack' },
-    toolbar(h('h1', null, t('nav_cars')), h('span', { class: 'grow' }), displayToggle(), h('button', { class: 'primary', onclick: () => carEdit({}) }, '+ ' + t('add'))),
+    toolbar(h('h1', null, t('nav_cars')), h('span', { class: 'grow' }), displayToggle(), h('button', { onclick: () => importEganisCars(rerender) }, '⇪ ' + t('v_importBtn')),
+      h('button', { class: 'primary', onclick: () => carEdit({}) }, '+ ' + t('add'))),
     card(null, table([
-      { label: t('plate'), get: x => x.c.plate, text: x => x.c.plate + ' ' + (x.c.model || '') + ' ' + name('investors', x.c.investorId) },
-      { label: t('model'), get: x => x.c.model || '' },
+      { label: t('plate'), cls: 'nowrap', get: x => x.c.plate, text: x => [x.c.plate, x.c.brand, x.c.model, x.c.group, x.c.branch, x.c.chassis, name('investors', x.c.investorId)].filter(Boolean).join(' ') },
+      { label: t('model'), get: x => [x.c.brand, x.c.model, x.c.year].filter(Boolean).join(' ') },
+      { label: t('v_status'), get: x => { const st = carStatus(x.c); return badge(st.txt, st.kind); }, sort: x => carStatus(x.c).txt },
+      { label: t('v_km'), num: 1, get: x => Number(x.c.km) ? Number(x.c.km).toLocaleString('en-US') : '', sort: x => Number(x.c.km) || 0 },
       { label: t('investor'), get: x => x.c.investorId ? name('investors', x.c.investorId) + ' · ' + x.c.share + '%' : t('owned') },
-      { label: t('purchasePrice'), num: 1, get: x => M(x.r.cost, 1), sort: x => x.r.cost },
       { label: t('revenue'), num: 1, get: x => M(x.r.revenue, 1), sort: x => x.r.revenue },
-      { label: t('expenses'), num: 1, get: x => M(x.r.maint + x.r.op, 1), sort: x => x.r.maint + x.r.op },
       { label: t('profit'), num: 1, get: x => M(x.r.profit, 1), sort: x => x.r.profit },
       { label: t('roi'), num: 1, get: x => pct(x.r.roi), sort: x => x.r.roi },
-      { label: t('status'), get: x => x.c.saleDate ? badge(t('sold'), '') : badge(t('active'), 'ok') }],
+      { label: t('v_alerts'), get: x => h('span', { class: 'badges' }, dueBadges(x.c)), sort: x => dueBadges(x.c).length }],
       rows, { onRow: x => carView(x.c), search: true })));
 }
 function carEdit(c) {
-  const rec = Object.assign({ cur: BASE, rate: 1, share: 70, ruleMaint: 'share', ruleIns: 'share', ruleOther: 'share', lifeYears: 5, purchaseDate: today() }, c);
+  const rec = Object.assign({ cur: BASE, rate: 1, share: 70, ruleMaint: 'share', ruleIns: 'share', ruleOther: 'share', lifeYears: 5, purchaseDate: today(), status: 'rent', rentCur: 'TRY' }, c);
   const rules = [['share', t('r_share')], ['investor', t('r_investor')], ['company', t('r_company')]];
+  const TB = t('v_tabBuy'), TP = t('v_tabPrices');
   let m;
-  const f = form([
-    { k: 'plate', label: t('plate'), req: 1 }, { k: 'model', label: t('model') }, { k: 'year', label: t('year'), type: 'number' },
+  const f = form([...carInfoFields(), ...[
     { k: 'purchaseDate', label: t('purchaseDate'), type: 'date', onchange: syncRate('purchaseDate') },
     { k: 'purchasePrice', label: t('purchasePrice'), type: 'number' },
     { k: 'cur', label: t('currency'), type: 'select', options: curOpts(), onchange: syncRate('purchaseDate') }, rateFields(),
@@ -404,29 +407,33 @@ function carEdit(c) {
     { k: 'deprMethod', label: t('method'), type: 'select', options: ['linear', 'degressive', 'degressive_linear'].map(x => [x, t('dm_' + x)]) },
     { k: 'deprFactor', label: t('declFactor'), type: 'number', help: t('declFactorHelp') },
     { k: 'fundAcc', label: t('fundAcc'), type: 'select', options: glOpts(a => !G.isPL(a), t('auto')), help: t('fundAccHelp') },
-    { type: 'section', label: t('investor') },
-    { k: 'investorId', label: t('investor'), type: 'select', options: opts('investors') },
-    { k: 'share', label: t('investorShare'), type: 'number' },
-    { k: 'ruleMaint', label: t('ruleMaint'), type: 'select', options: rules },
-    { k: 'ruleIns', label: t('ruleIns'), type: 'select', options: rules },
-    { k: 'ruleOther', label: t('ruleOther'), type: 'select', options: rules },
     { type: 'section', label: t('saleDate') },
     { k: 'saleDate', label: t('saleDate'), type: 'date' }, { k: 'salePrice', label: t('salePrice'), type: 'number' },
     { k: 'saleCur', label: t('currency'), type: 'select', options: curOpts() },
-    { k: 'saleAcc', label: t('saleAcc'), type: 'select', options: glOpts(a => !G.isPL(a), t('auto')) },
-    { k: 'note', label: t('note'), type: 'textarea', full: 1 }], rec, v => {
+    { k: 'saleAcc', label: t('saleAcc'), type: 'select', options: glOpts(a => !G.isPL(a), t('auto')) }].map(x => Object.assign({ tab: TB }, x)),
+    ...[{ type: 'section', label: t('v_owner') },
+    { k: 'investorId', label: t('investor'), type: 'select', options: [['', t('owned')], ...db.investors.map(x => [x.id, x.name])] },
+    { k: 'share', label: t('investorShare'), type: 'number' },
+    { k: 'ruleMaint', label: t('ruleMaint'), type: 'select', options: rules },
+    { k: 'ruleIns', label: t('ruleIns'), type: 'select', options: rules },
+    { k: 'ruleOther', label: t('ruleOther'), type: 'select', options: rules }].map(x => Object.assign({ tab: TP }, x))], rec, v => {
     if (v.share < 0 || v.share > 100) { toast(t('investorShare') + ' 0–100', true); return; }
     const out = Object.assign({}, c, v);
     out.rate = needRate(out.cur, out.rate, out.purchaseDate); if (!out.rate) return;
     if (out.saleDate) { out.saleRate = needRate(out.saleCur || BASE, 0, out.saleDate); if (!out.saleRate) return; }
+    if (db.cars.some(x => x.id !== out.id && x.plate.replace(/\s/g, '').toUpperCase() === out.plate.replace(/\s/g, '').toUpperCase())) { toast(t('plate') + ' ✕', true); return; }
     upsert('cars', out); m.close(); rerender();
   });
-  m = modal(c.id ? c.plate : t('add') + ' — ' + t('car'), [f, c.id ? h('div', { class: 'row' }, h('span', { class: 'grow' }),
+  m = modal(c.id ? c.plate : t('add') + ' — ' + t('car'), [f, c.id ? h('div', { class: 'row' },
+    h('button', { onclick: () => { const cp = Object.assign({}, c, { plate: '', chassis: '', engineNo: '', licenseNo: '', km: '', saleDate: '', salePrice: '' }); delete cp.id; m.close(); carEdit(cp); } }, '⧉ ' + t('v_copy')),
+    h('span', { class: 'grow' }),
     h('button', { class: 'danger', onclick: () => del('cars', c, m.close, r => db.contracts.some(k => k.carId === r.id) || db.bills.some(b => b.carId === r.id)) }, t('del'))) : null], { wide: 1 });
 }
 function carView(c) {
   const st = { from: '', to: today() };
   const body = h('div');
+  let tabs;
+  const fin = () => { draw(); return body; };
   const draw = () => {
     const r = C.carCard(c, st.from || null, st.to, cv);
     const line = (l, v, cls) => h('tr', { class: cls || '' }, h('th', null, l), h('td', { class: 'num' }, v));
@@ -443,8 +450,14 @@ function carView(c) {
       table([{ label: t('date'), get: b => fdate(b.date), sort: b => b.date }, { label: t('category'), get: b => t('c_' + b.category) },
         { label: t('supplier'), get: b => name('suppliers', b.supplierId) }, { label: t('amount'), num: 1, get: b => money(b.amount, b.cur), sort: C.baseOf }], bills))));
   };
-  draw();
-  modal(c.plate, [h('div', { class: 'row no-print' }, h('button', { onclick: () => { carEdit(c); } }, t('edit')), periodPicker(st, draw), displayToggleLocal(draw), h('span', { class: 'grow' }), printBtn()), body],
+  const carBills = () => table([{ label: t('date'), get: b => fdate(b.date), sort: b => b.date }, { label: t('category'), get: b => t('c_' + b.category) },
+    { label: t('supplier'), get: b => name('suppliers', b.supplierId) }, { label: t('amount'), num: 1, get: b => money(b.amount, b.cur), sort: C.baseOf }],
+  db.bills.filter(b => b.carId === c.id).sort((a, b) => a.date < b.date ? 1 : -1));
+  const st0 = carStatus(c);
+  const facts = [c.brand, c.model, c.version, c.year, c.color, c.fuel, c.gear].filter(Boolean).join(' · ');
+  tabs = carTabs(c, fin, { bills: carBills });
+  modal(c.plate, [h('div', { class: 'row no-print' }, badge(st0.txt, st0.kind), facts ? h('span', { class: 'muted' }, facts) : null, ...dueBadges(c), h('span', { class: 'grow' }),
+    h('button', { onclick: () => { carEdit(c); } }, t('edit')), periodPicker(st, draw), displayToggleLocal(draw), printBtn()), tabs],
     { wide: 1, onClose: () => history.replaceState(null, '', '#cars') });
 }
 function displayToggleLocal(draw) {
