@@ -376,11 +376,16 @@ export function collections() {
 // =====================================================================
 // Cars
 // =====================================================================
+const carsState = { active: true };
 export function cars(param) {
   if (param) { const c = byId('cars', param); if (c) setTimeout(() => carView(c), 0); }
-  const rows = db.cars.map(c => ({ c, r: C.carCard(c, null, today(), cv) }));
+  const gone = c => c.saleDate || c.status === 'sold' || c.status === 'passive';
+  const rows = db.cars.filter(c => !carsState.active || !gone(c)).map(c => ({ c, r: C.carCard(c, null, today(), cv) }));
+  const hidden = db.cars.filter(gone).length;
   return h('div', { class: 'stack' },
-    toolbar(h('h1', null, t('nav_cars')), h('span', { class: 'grow' }), displayToggle(), h('button', { onclick: () => importEganisCars(rerender) }, '⇪ ' + t('v_importBtn')),
+    toolbar(h('h1', null, t('nav_cars')), h('span', { class: 'grow' }),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: carsState.active, onchange: e => { carsState.active = e.target.checked; rerender(); } }), ' ' + t('v_hideSold') + (hidden ? ' (' + hidden + ')' : '')),
+      displayToggle(), h('button', { onclick: () => importEganisCars(rerender) }, '⇪ ' + t('v_importBtn')),
       h('button', { class: 'primary', onclick: () => carEdit({}) }, '+ ' + t('add'))),
     card(null, table([
       { label: t('plate'), cls: 'nowrap', get: x => x.c.plate, text: x => [x.c.plate, x.c.brand, x.c.model, x.c.group, x.c.branch, x.c.chassis, name('investors', x.c.investorId)].filter(Boolean).join(' ') },

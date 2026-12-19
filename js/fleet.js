@@ -10,7 +10,7 @@ import { h, money, fdate, toast, modal, form, table, badge, readSheet, parseDate
 const vals = k => db.cars.map(c => c[k]).filter(Boolean);
 const curOpts = () => CURS.map(c => [c, SYM[c] + ' ' + t(c)]);
 const sel = (prefix, keys) => keys.map(k => [k, t(prefix + k)]);
-export const CAR_STATUS = ['rent', 'sale', 'closed'];
+export const CAR_STATUS = ['rent', 'sale', 'closed', 'passive', 'sold'];
 
 // Vehicle fields, grouped in the same tabs as Eganis. `tab` labels are added by the caller's language.
 export function carInfoFields() {
@@ -58,6 +58,8 @@ export function carStatus(c, on = today()) {
   const k = db.contracts.filter(x => x.carId === c.id && x.status !== 'closed' && x.date <= on).sort((a, b) => a.date < b.date ? 1 : -1)[0];
   if (k) return { txt: t('v_onRent') + (k.end ? ' (' + fdate(k.end) + ')' : ''), kind: 'info' };
   if (c.status === 'sale') return { txt: t('v_st_sale'), kind: 'warn' };
+  if (c.status === 'sold') return { txt: t('sold'), kind: '' };
+  if (c.status === 'passive') return { txt: t('v_st_passive'), kind: '' };
   if (c.status === 'closed') return { txt: t('v_st_closed'), kind: '' };
   return { txt: t('v_available'), kind: 'ok' };
 }
@@ -65,7 +67,7 @@ export function carStatus(c, on = today()) {
 // Reminders: expiry dates within `days` (or past) and service km reached.
 const DUE = ['inspEnd', 'insEnd', 'kaskoEnd', 'emissionEnd'];
 export function carDue(c, days = 30) {
-  if (c.saleDate) return [];
+  if (c.saleDate || c.status === 'sold' || c.status === 'passive') return [];
   const lim = new Date(Date.now() + days * 864e5).toISOString().slice(0, 10), now = today(), out = [];
   for (const k of DUE) if (c[k] && c[k] <= lim) out.push({ k, txt: t('v_' + k) + ': ' + fdate(c[k]), late: c[k] < now });
   if (Number(c.nextService) && Number(c.km) && Number(c.km) >= Number(c.nextService) - 1000)
@@ -251,7 +253,7 @@ export function planEganisCars(rows) {
     }
     if (!plateKey(v.plate)) { skip++; continue; }
     const st = tr(v.egStatus);
-    if (st) v.status = st.includes('satilik') ? 'sale' : st.includes('kapal') || st.includes('kapat') ? 'closed' : 'rent';
+    if (st) v.status = st.includes('satildi') ? 'sold' : st.includes('satilik') ? 'sale' : st.includes('pasif') ? 'passive' : st.includes('kapal') || st.includes('kapat') ? 'closed' : 'rent';
     if (v.owner) { const o = tr(v.owner); if (o && !o.startsWith('sirket')) { const inv = db.investors.find(i => tr(i.name) === o); if (inv) v.investorId = inv.id; else v.ownerName = v.owner; } }
     delete v.owner;
     if (v.supplier) { const s = db.suppliers.find(x => tr(x.name) === tr(v.supplier)); if (s) v.supplierId = s.id; else v.supplierName = v.supplier; delete v.supplier; }

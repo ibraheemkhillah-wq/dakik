@@ -4,6 +4,7 @@ export const T4 = {
   v_tabPrices: ['الأسعار والمورد والمالك', 'Fiyatlar, tedarikçi ve sahip', 'Prices, supplier & owner'], v_tabBuy: ['الشراء والإهلاك والبيع', 'Alış, amortisman ve satış', 'Purchase, depreciation & sale'],
   v_general: ['معلومات عامة', 'Genel bilgiler', 'General'], v_official: ['المعلومات الرسمية', 'Resmi bilgiler', 'Official data'], v_reminders: ['معلومات التذكير', 'Hatırlatma bilgileri', 'Reminders'],
   v_status: ['الحالة', 'Durum', 'Status'], v_st_rent: ['للإيجار', 'Kiralık', 'For rent'], v_st_sale: ['للبيع', 'Satılık', 'For sale'], v_st_closed: ['مغلقة للتأجير', 'Kiralamaya kapalı', 'Closed for rent'],
+  v_st_passive: ['غير فعّالة (Pasif)', 'Pasif', 'Inactive'], v_st_sold: ['مباعة', 'Satıldı', 'Sold'], v_hideSold: ['إخفاء المباعة وغير الفعّالة', 'Satılan ve pasifleri gizle', 'Hide sold & inactive'],
   v_egStatus: ['حالة السيارة', 'Araç durumu', 'Vehicle status'],
   v_branch: ['الفرع', 'Şube', 'Branch'], v_kind: ['النوع', 'Cins', 'Kind'], v_brand: ['الماركة', 'Marka', 'Make'], v_version: ['الإصدار', 'Versiyon', 'Version'],
   v_pack: ['الباقة', 'Paket', 'Trim'], v_group: ['مجموعة السيارة', 'Araç grubu', 'Vehicle group'], v_body: ['نوع الهيكل', 'Kasa tipi', 'Body type'],
