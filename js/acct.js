@@ -71,6 +71,7 @@ const iState = { type: 'out_invoice', state: '' };
 const partnerList = type => type.startsWith('out') ? db.customers : db.suppliers;
 export function payState(i) {
   if (i.state !== 'posted') return { key: i.state, cls: i.state === 'cancel' ? 'bad' : '' };
+  if (!C.bookLines(i).length) return { key: 'linked', cls: 'info', total: 0, residual: 0 };
   const total = Math.abs(C.invBase(i));
   if (C.invSign(i) < 0) return { key: i.contractId || i.invoiceId || i.billId ? 'reversed' : 'posted', cls: 'info', total, residual: 0 };
   const paid = C.invoicePaid(i), residual = total - paid;
@@ -103,7 +104,7 @@ function nextNo(type, date) {
 }
 
 // Editable lines grid shared by invoices, journal entries and budgets.
-function linesEditor(cols, lines, onChange) {
+export function linesEditor(cols, lines, onChange) {
   const wrap = h('div', { class: 'lines' });
   const draw = () => {
     wrap.replaceChildren(h('div', { class: 'table-wrap' }, h('table', { class: 'data lines-t' },

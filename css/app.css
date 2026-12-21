@@ -311,3 +311,17 @@ label.check { display: inline-flex; align-items: center; gap: 6px; }
 .badges { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 td.nowrap, th.nowrap { white-space: nowrap; }
 .equiv { color: var(--accent); font-weight: 500; }
+
+/* Genel Muhasebe */
+.gm-foot { display: grid; grid-template-columns: 1fr minmax(260px, 380px); gap: 16px; align-items: start; margin-top: 8px; }
+.gm-foot .form .grid { grid-template-columns: 1fr 1fr; }
+@media (max-width: 760px) { .gm-foot { grid-template-columns: 1fr; } }
+.gm-tot th, .gm-tot td { padding: 4px 10px; }
+.gm-modal .lines-t td input, .gm-modal .lines-t td select { min-width: 70px; }
+.gm-modal .lines-t td.f-acc select, .gm-modal .lines-t td.f-p select { min-width: 200px; }
+.gm-monthly { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-end; }
+.gm-monthly fieldset { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 8px 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.gm-monthly legend { font-weight: 600; padding: 0 6px; }
+label.radio { display: inline-flex; align-items: center; gap: 4px; }
+.row.wrap { flex-wrap: wrap; }
+.gm-list td, .gm-list th { white-space: nowrap; }

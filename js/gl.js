@@ -145,9 +145,10 @@ function genBill(b) {
 
 function genInvoice(i) {
   if (i.state !== 'posted') return [];
-  const r = C.rateOf(i), sg = C.invSign(i), sale = C.isSale(i), t = C.invTotals(i), p = (sale ? 'cu:' : 'su:') + i.partnerId;
+  const book = C.bookLines(i); if (!book.length) return [];
+  const r = C.rateOf(i), sg = C.invSign(i), sale = C.isSale(i), t = C.invTotals(i, book), p = (sale ? 'cu:' : 'su:') + i.partnerId;
   const lines = [sale ? L(R('receivable'), sg * div(t.gross, r), { p, cur: i.cur, ac: sg * t.gross }) : L(R('payable'), -sg * div(t.gross, r), { p, cur: i.cur, ac: -sg * t.gross })];
-  for (const l of i.lines || []) {
+  for (const l of book) {
     const s = C.lineSplit(l), v = sg * div(s.base, r), a = C.accOf(l.acc), o = { car: l.car || '', an: l.an || '', lb: l.desc || '' };
     lines.push(L(l.acc, sale ? -v : v, o), ...taxLines(sale ? 'sale' : 'purchase', C.taxOf(l.tax), s, r, sg, o));
     if (l.car && a) {
@@ -224,7 +225,9 @@ function genEntry(e) {
   if (e.state !== 'posted') return [];
   const r = C.rateOf(e), cur = e.cur || BASE;
   return [E('e:' + e.id, e.date, e.j || 'MISC', e.no || e.ref || '', 'entries', e.id,
-    (e.lines || []).map(l => L(l.acc, div(n(l.dr) - n(l.cr), r), { p: l.p || '', car: l.car || '', an: l.an || '', lb: l.lb || '', cur, ac: n(l.dr) - n(l.cr) })), { kind: e.kind || '' })];
+    (e.lines || []).map(l => L(l.acc, div(n(l.dr) - n(l.cr), r), { p: l.p || '', car: l.car || '', an: l.an || '', lb: l.lb || '',
+      // Vouchers (Muhasebe Fişi) are kept in TL; a line may carry its own currency amount (fc / fdr / fcr).
+      cur: l.fc || cur, ac: l.fc ? n(l.fdr) - n(l.fcr) : n(l.dr) - n(l.cr) })), { kind: e.kind || '' })];
 }
 
 // Cheques and notes: the events that move the paper between accounts (collect / pay are money moves).

@@ -2,6 +2,7 @@
 import { T2 } from './i18n2.js';
 import { T3 } from './i18n3.js';
 import { T4 } from './i18n4.js';
+import { T5 } from './i18n5.js';
 export const LANGS = { ar: { dir: 'rtl', name: 'العربية' }, tr: { dir: 'ltr', name: 'Türkçe' }, en: { dir: 'ltr', name: 'English' } };
 
 const T = {
@@ -211,7 +212,7 @@ const T = {
            ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']],
 };
 
-Object.assign(T, T2, T3, T4);
+Object.assign(T, T2, T3, T4, T5);
 
 const IDX = { ar: 0, tr: 1, en: 2 };
 let lang = 'ar';

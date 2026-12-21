@@ -49,6 +49,8 @@ export function carInfoFields() {
     { tab: T3, k: 'rentPrice', label: t('v_rentPrice'), type: 'number' },
     { tab: T3, k: 'rentCur', label: t('currency'), type: 'select', options: curOpts() },
     { tab: T3, k: 'supplierId', label: t('supplier'), type: 'select', options: [['', t('none')], ...db.suppliers.map(s => [s.id, s.name])] },
+    { tab: T3, k: 'leaseCost', label: t('gm_leaseCost'), type: 'number', help: t('gm_leaseCostHelp') },
+    { tab: T3, k: 'leaseCur', label: t('currency'), type: 'select', options: curOpts() },
   ];
 }
 

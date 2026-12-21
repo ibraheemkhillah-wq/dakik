@@ -8,8 +8,9 @@ import * as V2 from './acct.js';
 import * as V3 from './checks.js';
 import * as V4 from './recurring.js';
 import * as V5 from './batches.js';
-const V = Object.assign({}, V1, V2, V3, V4, V5);
-const NOT_PAGES = new Set(['setRerender', 'moveForm', 'setAcctRerender', 'registerPayment', 'invoiceForm', 'entryForm', 'entryView', 'payState', 'setChecksRerender', 'setRecurringRerender', 'setBatchesRerender', 'occurrences', 'pendingOf', 'recurringDue', 'nextDate', 'openPayables', 'nextEntryNo']);
+import * as V6 from './genel.js';
+const V = Object.assign({}, V1, V2, V3, V4, V5, V6);
+const NOT_PAGES = new Set(['setRerender', 'moveForm', 'setAcctRerender', 'registerPayment', 'invoiceForm', 'entryForm', 'entryView', 'payState', 'setChecksRerender', 'setRecurringRerender', 'setBatchesRerender', 'occurrences', 'pendingOf', 'recurringDue', 'nextDate', 'openPayables', 'nextEntryNo', 'linesEditor', 'setGenelRerender', 'gmInvoice', 'gmFis', 'tlKur']);
 
 // Line icons (24×24, stroke).
 const ICONS = {
@@ -36,6 +37,11 @@ const ICONS = {
   loans: 'M3 10l9-6 9 6 M5 10v8 M9.5 10v8 M14.5 10v8 M19 10v8 M3 20h18',
   budgets: 'M12 3v9h9 M12 3a9 9 0 1 0 9 9',
   closing: 'M7 11V7a5 5 0 0 1 10 0v4 M5 11h14v10H5z M12 15v2',
+  gmMonthly: 'M4 5h16v15H4z M4 9h16 M8 3v4 M16 3v4 M8 13h3 M8 16h6 M15 13l1.5 1.5L19 12',
+  gmSales: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6 M12 14v4 M10 16h4',
+  gmExpense: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6 M10 16h4',
+  gmEdoc: 'M4 6l8 6 8-6 M4 6h16v12H4z M15 18l2 2 4-4',
+  gmVoucher: 'M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h2 M14 15h2 M8 18h8',
   accounting: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
 };
 export function icon(name, size = 18) {
@@ -58,10 +64,11 @@ const GROUPS = [
   ['grp_ops', ['contracts', 'customers', 'collections']],
   ['grp_fleet', ['cars', 'investors']],
   ['grp_fin', ['invoices', 'suppliers', 'bills', 'cash', 'checks', 'batches', 'reports', 'rates']],
+  ['grp_gm', ['gmMonthly', 'gmSales', 'gmExpense', 'gmEdoc', 'gmVoucher']],
   ['grp_acc', ['journal', 'recurring', 'ledger', 'assets', 'loans', 'budgets', 'closing', 'accounting']],
   [null, ['settings']],
 ];
-const GRP = { grp_ops: ['العمليات', 'Operasyon', 'Operations'], grp_fleet: ['الأسطول', 'Filo', 'Fleet'], grp_fin: ['المالية', 'Finans', 'Finance'], grp_acc: ['المحاسبة', 'Muhasebe', 'Accounting'] };
+const GRP = { grp_ops: ['العمليات', 'Operasyon', 'Operations'], grp_fleet: ['الأسطول', 'Filo', 'Fleet'], grp_fin: ['المالية', 'Finans', 'Finance'], grp_acc: ['المحاسبة', 'Muhasebe', 'Accounting'], grp_gm: ['المحاسبة العامة', 'Genel Muhasebe', 'General accounting'] };
 const gl = k => GRP[k][{ ar: 0, tr: 1, en: 2 }[prefs.lang] || 0];
 
 function applyLang() {
@@ -143,7 +150,7 @@ function scheduleRender() { clearTimeout(renderTimer); renderTimer = setTimeout(
 function paintSync() { const el = document.querySelector('.sync'); if (el) el.replaceWith(syncPill()); }
 
 function boot2() {
-  V1.setRerender(render); V2.setAcctRerender(render); V3.setChecksRerender(render); V4.setRecurringRerender(render); V5.setBatchesRerender(render);
+  V1.setRerender(render); V2.setAcctRerender(render); V3.setChecksRerender(render); V4.setRecurringRerender(render); V5.setBatchesRerender(render); V6.setGenelRerender(render);
   render();
   onSync(changed => changed ? scheduleRender() : paintSync());
   window.addEventListener('hashchange', render);

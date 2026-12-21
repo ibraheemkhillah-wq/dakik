@@ -99,12 +99,16 @@ export const invSign = i => i.type === 'out_refund' || i.type === 'in_refund' ? 
 export const isSale = i => (i.type || '').startsWith('out');
 export const lineAmount = l => n(l.qty === '' || l.qty === undefined ? 1 : l.qty) * n(l.price) * (1 - n(l.disc) / 100);
 export const lineSplit = l => taxSplit(lineAmount(l), taxOf(l.tax));
-export function invTotals(i) {
+export function invTotals(i, lines = i.lines) {
   const t = { base: 0, tax: 0, wh: 0, gross: 0 };
-  for (const l of i.lines || []) { const s = lineSplit(l); for (const k in t) t[k] += s[k]; }
+  for (const l of lines || []) { const s = lineSplit(l); for (const k in t) t[k] += s[k]; }
   return t;
 }
-export const invBase = i => div(invTotals(i).gross, rateOf(i)) * invSign(i);      // signed, dollars
+// A sales-invoice line tied to a rental contract is the fiscal document of revenue the contract already books:
+// it is printed and sent, but posts nothing again. Only the other lines are booked.
+export const linkedLine = (i, l) => !!(l.contract && isSale(i) && db.contracts.some(k => k.id === l.contract));
+export const bookLines = i => (i.lines || []).filter(l => !linkedLine(i, l));
+export const invBase = i => div(invTotals(i, bookLines(i)).gross, rateOf(i)) * invSign(i);      // signed, dollars (booked part)
 export const posted = () => memo('posted', () => db.invoices.filter(i => i.state === 'posted'));
 const accKind = a => a ? (a.type || '') : '';
 const catOfAcc = a => a && a.role && a.role.startsWith('exp_') ? a.role.slice(4) : 'other';
@@ -130,7 +134,7 @@ export function revenueItems() {
     for (const i of posted()) if (isSale(i)) {
       const r = rateOf(i), sg = invSign(i);
       (i.lines || []).forEach((l, li) => {
-        const a = accOf(l.acc); if (!a || !/^income/.test(accKind(a))) return;
+        const a = accOf(l.acc); if (!a || !/^income/.test(accKind(a)) || linkedLine(i, l)) return;
         out.push({ date: i.date, carId: l.car || '', kind: a.role === 'rent' ? 'rent' : a.role === 'extras' ? 'extras' : 'other', v: sg * div(lineSplit(l).base, r), inv: i, li });
       });
     }
