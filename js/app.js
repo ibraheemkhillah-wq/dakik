@@ -9,8 +9,9 @@ import * as V3 from './checks.js';
 import * as V4 from './recurring.js';
 import * as V5 from './batches.js';
 import * as V6 from './genel.js';
-const V = Object.assign({}, V1, V2, V3, V4, V5, V6);
-const NOT_PAGES = new Set(['setRerender', 'moveForm', 'setAcctRerender', 'registerPayment', 'invoiceForm', 'entryForm', 'entryView', 'payState', 'setChecksRerender', 'setRecurringRerender', 'setBatchesRerender', 'occurrences', 'pendingOf', 'recurringDue', 'nextDate', 'openPayables', 'nextEntryNo', 'linesEditor', 'setGenelRerender', 'gmInvoice', 'gmFis', 'tlKur']);
+import * as V7 from './finans.js';
+const V = Object.assign({}, V1, V2, V3, V4, V5, V6, V7);
+const NOT_PAGES = new Set(['setRerender', 'moveForm', 'setAcctRerender', 'registerPayment', 'invoiceForm', 'entryForm', 'entryView', 'payState', 'setChecksRerender', 'setRecurringRerender', 'setBatchesRerender', 'occurrences', 'pendingOf', 'recurringDue', 'nextDate', 'openPayables', 'nextEntryNo', 'linesEditor', 'setGenelRerender', 'gmInvoice', 'gmFis', 'tlKur', 'rateFor', 'setFinansRerender', 'moveEditor']);
 
 // Line icons (24×24, stroke).
 const ICONS = {
@@ -37,6 +38,10 @@ const ICONS = {
   loans: 'M3 10l9-6 9 6 M5 10v8 M9.5 10v8 M14.5 10v8 M19 10v8 M3 20h18',
   budgets: 'M12 3v9h9 M12 3a9 9 0 1 0 9 9',
   closing: 'M7 11V7a5 5 0 0 1 10 0v4 M5 11h14v10H5z M12 15v2',
+  fnReceipt: 'M12 3v12 M7 10l5 5 5-5 M4 19h16',
+  fnPayment: 'M12 15V3 M7 8l5-5 5 5 M4 19h16',
+  fnReceiptRep: 'M4 20V10 M9 20V4 M14 20v-8 M19 20v-5 M3 20h18 M16 4l2 2 3-3',
+  fnPaymentRep: 'M4 20V10 M9 20V4 M14 20v-8 M19 20v-5 M3 20h18 M16 6h5',
   gmMonthly: 'M4 5h16v15H4z M4 9h16 M8 3v4 M16 3v4 M8 13h3 M8 16h6 M15 13l1.5 1.5L19 12',
   gmSales: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6 M12 14v4 M10 16h4',
   gmExpense: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6 M10 16h4',
@@ -64,11 +69,12 @@ const GROUPS = [
   ['grp_ops', ['contracts', 'customers', 'collections']],
   ['grp_fleet', ['cars', 'investors']],
   ['grp_fin', ['invoices', 'suppliers', 'bills', 'cash', 'checks', 'batches', 'reports', 'rates']],
+  ['grp_fn', ['fnReceipt', 'fnPayment', 'fnReceiptRep', 'fnPaymentRep']],
   ['grp_gm', ['gmMonthly', 'gmSales', 'gmExpense', 'gmEdoc', 'gmVoucher']],
   ['grp_acc', ['journal', 'recurring', 'ledger', 'assets', 'loans', 'budgets', 'closing', 'accounting']],
   [null, ['settings']],
 ];
-const GRP = { grp_ops: ['العمليات', 'Operasyon', 'Operations'], grp_fleet: ['الأسطول', 'Filo', 'Fleet'], grp_fin: ['المالية', 'Finans', 'Finance'], grp_acc: ['المحاسبة', 'Muhasebe', 'Accounting'], grp_gm: ['المحاسبة العامة', 'Genel Muhasebe', 'General accounting'] };
+const GRP = { grp_ops: ['العمليات', 'Operasyon', 'Operations'], grp_fleet: ['الأسطول', 'Filo', 'Fleet'], grp_fin: ['المالية', 'Finans', 'Finance'], grp_acc: ['المحاسبة', 'Muhasebe', 'Accounting'], grp_gm: ['المحاسبة العامة', 'Genel Muhasebe', 'General accounting'], grp_fn: ['التحصيل والدفع', 'Finans', 'Collections & payments'] };
 const gl = k => GRP[k][{ ar: 0, tr: 1, en: 2 }[prefs.lang] || 0];
 
 function applyLang() {
@@ -150,7 +156,7 @@ function scheduleRender() { clearTimeout(renderTimer); renderTimer = setTimeout(
 function paintSync() { const el = document.querySelector('.sync'); if (el) el.replaceWith(syncPill()); }
 
 function boot2() {
-  V1.setRerender(render); V2.setAcctRerender(render); V3.setChecksRerender(render); V4.setRecurringRerender(render); V5.setBatchesRerender(render); V6.setGenelRerender(render);
+  V1.setRerender(render); V2.setAcctRerender(render); V3.setChecksRerender(render); V4.setRecurringRerender(render); V5.setBatchesRerender(render); V6.setGenelRerender(render); V7.setFinansRerender(render);
   render();
   onSync(changed => changed ? scheduleRender() : paintSync());
   window.addEventListener('hashchange', render);

@@ -83,4 +83,16 @@ export const T5 = {
   gm_leaseHelp: ['تُنشأ فاتورة واحدة لكل مورد (ولكل عملة) فيها سطر لكل سيارة مستأجرة منه بأجرتها الشهرية.', 'Her tedarikçi (ve döviz) için, kiralanan her araç bir satır olacak şekilde tek fatura oluşturulur.', 'One invoice per supplier (and currency), one line per leased vehicle at its monthly cost.'],
   gm_leaseCost: ['أجرة الاستئجار الشهرية من المورد', 'Aylık kira alış bedeli', 'Monthly lease cost (from supplier)'],
   gm_leaseCostHelp: ['للسيارات المستأجرة من مورد: تُستخدم في «إنشاء الفواتير الشهرية»', 'Tedarikçiden kiralanan araçlar için: Aylık Fatura Oluştur’da kullanılır', 'For vehicles leased from a supplier: used by the monthly invoice run'],
+  // Finans
+  nav_fnReceipt: ['إدخال تحصيل', 'Tahsilat Girişi', 'Collection entry'], nav_fnPayment: ['إخراج دفعة', 'Ödeme Çıkışı', 'Payment out'],
+  nav_fnReceiptRep: ['تقرير تحليل التحصيلات', 'Tahsilat Analiz Raporu', 'Collection analysis'], nav_fnPaymentRep: ['تقرير تحليل المدفوعات', 'Ödeme Analiz Raporu', 'Payment analysis'],
+  fn_ptype: ['نوع الدفع', 'Ödeme Tipi', 'Payment type'], fn_cur: ['العملة', 'Para Birimi', 'Currency'], fn_payAcc: ['حساب الدفع', 'Ödeme Hesabı', 'Payment account'],
+  fn_cashAcc: ['حساب الصندوق / البنك', 'Kasa Hesabı', 'Cash / bank account'], fn_prod: ['المنتج / المصروف', 'Ürün / Masraf', 'Product / expense'], fn_prodExp: ['المصروف / المنتج', 'Ürün / Masraf', 'Expense / product'],
+  fn_dims: ['الأبعاد المحاسبية', 'Muhasebe Boyutları', 'Accounting dimensions'], fn_newRec: ['سجل جديد', 'Yeni Kayıt', 'New record'], fn_choose: ['اختر', 'Seçiniz', 'Select'],
+  fn_pt_cash: ['نقداً', 'Nakit', 'Cash'], fn_pt_card: ['بطاقة ائتمان', 'Kredi Kartı', 'Credit card'], fn_pt_transfer: ['حوالة - EFT', 'Havale - EFT', 'Bank transfer'], fn_pt_cheque: ['شيك', 'Çek', 'Cheque'], fn_pt_senet: ['سند (Senet)', 'Senet', 'Promissory note'],
+  fn_curMismatch: ['عملة الصندوق/البنك المختار لا تطابق العملة — اختر حساباً بنفس العملة', 'Seçilen kasa hesabının dövizi farklı — aynı dövizde hesap seçin', 'The chosen account is in another currency — pick one in the same currency'],
+  fn_linkedDel: ['هذه الحركة مرتبطة بشيك أو دفعة مجمّعة — احذفها من هناك', 'Bu hareket çek veya toplu ödemeye bağlı — oradan silin', 'This move belongs to a cheque or batch — delete it there'],
+  fn_curType: ['نوع العملة', 'Döviz Cinsi', 'Currency'], fn_accCode: ['رمز الحساب', 'Hesap Kodu', 'Account code'], fn_accName: ['اسم الحساب', 'Hesap Adı', 'Account name'], fn_codeFilter: ['تصفية بالرمز', 'Kod Filtresi', 'Code filter'],
+  fn_firstDate: ['أول تاريخ', 'İlk Tarih', 'First date'], fn_lastDate: ['آخر تاريخ', 'Son Tarih', 'Last date'],
+  fn_kasa: ['الصندوق', 'Kasa', 'Cash'], fn_banka: ['البنك', 'Banka', 'Bank'], fn_cek: ['شيك', 'Çek', 'Cheque'], fn_senet: ['سند', 'Senet', 'Note'],
 };

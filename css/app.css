@@ -325,3 +325,4 @@ td.nowrap, th.nowrap { white-space: nowrap; }
 label.radio { display: inline-flex; align-items: center; gap: 4px; }
 .row.wrap { flex-wrap: wrap; }
 .gm-list td, .gm-list th { white-space: nowrap; }
+.row-acts { display: inline-flex; gap: 2px; } .row-acts button { padding: 2px 6px; }

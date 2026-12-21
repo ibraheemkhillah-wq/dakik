@@ -37,7 +37,7 @@ export const tlKur = (cur, date) => {
   return tr && r ? r4(tr / r) : 0;
 };
 // Units per dollar for a document, from its currency and its lira rate.
-function rateFor(rec) {
+export function rateFor(rec) {
   const c = rec.cur || BASE, tr = rateOn('TRY', rec.date);
   if (c === BASE) return 1;
   if (c === 'TRY') return tr;

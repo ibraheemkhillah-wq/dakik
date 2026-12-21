@@ -176,7 +176,7 @@ function genMove(m) {
   const cur = C.moneyCur(m), sg = m.dir === 'in' ? 1 : -1, vM = C.baseOf(m), doc = C.linkedDoc(m);
   const settle = doc ? C.settleBase(m) : vM, [acc, p] = counterpart(m);
   const lines = [L('m:' + m.accountId, sg * vM, { cur, ac: sg * n(m.amount), lb: m.note || '' }),
-    L(acc, -sg * settle, { p, cur: doc ? (doc.cur || BASE) : cur, ac: -sg * n(m.amount), lb: m.note || '' })];
+    L(acc, -sg * settle, { p, car: m.carId || '', cur: doc ? (doc.cur || BASE) : cur, ac: -sg * n(m.amount), lb: m.note || '' })];
   const diff = sg * (settle - vM);
   if (Math.abs(diff) > 1e-9) lines.push(L(diff > 0 ? R('fxLoss') : R('fxGain'), diff, { lb: 'FX' }));
   return [E('m:' + m.id, m.date, moneyJournal(m.accountId), m.note || '', 'moves', m.id, lines, { p })];
